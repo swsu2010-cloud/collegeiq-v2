@@ -1,0 +1,156 @@
+{
+  "stanford": {
+    "Data Science": {
+      "url": "https://datasciencemajor.stanford.edu/academics/data-science-bs"
+    },
+    "Electrical Engineering": {
+      "url": "https://ughb.stanford.edu/majors-minors/electrical-engineering-program"
+    },
+    "Mechanical Engineering": {
+      "url": "https://me.stanford.edu/academics-admissions/undergraduate/majors/bachelor-mechanical-engineering"
+    },
+    "Business Administration": {
+      "url": "https://msande.stanford.edu/academics-admissions/undergraduate/undergraduate-major",
+      "related": "Management Science and Engineering"
+    },
+    "Economics": {
+      "url": "https://economics.stanford.edu/undergraduate/major"
+    },
+    "Biology": {
+      "url": "https://biology.stanford.edu/academics/undergraduate-program/undergraduate-major-biology"
+    },
+    "Psychology": {
+      "url": "https://psychology.stanford.edu/academics/undergraduate-program/major"
+    },
+    "Mathematics": {
+      "url": "https://mathematics.stanford.edu/academics/undergraduate-students/math-major/prospective-math-majors"
+    },
+    "Political Science": {
+      "url": "https://politicalscience.stanford.edu/undergraduate-program/major"
+    }
+  },
+  "berkeley": {
+    "Data Science": {
+      "url": "https://cdss.berkeley.edu/dsus/academics/majorrequirements"
+    },
+    "Electrical Engineering": {
+      "url": "https://engineering.berkeley.edu/academics/undergraduate-programs/electrical-engineering-computer-sciences/",
+      "related": "Electrical Engineering and Computer Sciences"
+    },
+    "Mechanical Engineering": {
+      "url": "https://engineering.berkeley.edu/academics/undergraduate-programs/mechanical-engineering/"
+    },
+    "Business Administration": {
+      "url": "https://haas.berkeley.edu/undergrad/academics/curriculum/degree-requirements/"
+    },
+    "Economics": {
+      "url": "https://econ.berkeley.edu/undergraduate/program/major-requirements"
+    },
+    "Biology": {
+      "url": "https://ib.berkeley.edu/undergrad/whatisib.php",
+      "related": "Integrative Biology"
+    },
+    "Psychology": {
+      "url": "https://psychology.berkeley.edu/undergraduate/major-requirements"
+    },
+    "Mathematics": {
+      "url": "https://math.berkeley.edu/undergraduate/majoring-mathematics"
+    },
+    "Political Science": {
+      "url": "https://polisci.berkeley.edu/undergraduate-program/requirements-major"
+    }
+  },
+  "ucla": {
+    "Data Science": {
+      "url": "https://admission.ucla.edu/apply/transfer/deciding-on-major/major-preparation-the-college/requirements-for-statistics",
+      "related": "Statistics and Data Science (transfer preparation)"
+    },
+    "Electrical Engineering": {
+      "url": "https://www.ee.ucla.edu/b-s-program-overview/"
+    },
+    "Mechanical Engineering": {
+      "url": "https://www.mae.ucla.edu/prospective-undergraduate-students/"
+    },
+    "Business Administration": {
+      "url": "https://economics.ucla.edu/undergraduate/current-students/majors-and-minors/business-economics",
+      "related": "Business Economics"
+    },
+    "Economics": {
+      "url": "https://economics.ucla.edu/undergraduate/current-students/majors-and-minors/economics"
+    },
+    "Biology": {
+      "url": "https://www.eeb.ucla.edu/undergraduate/biology-major/"
+    },
+    "Psychology": {
+      "url": "https://www.psych.ucla.edu/undergraduate/psychology-undergraduate-advising/majors-minors/"
+    },
+    "Mathematics": {
+      "url": "https://ww3.math.ucla.edu/majors-minors-specializations/"
+    },
+    "Political Science": {
+      "url": "https://polisci.ucla.edu/undergraduate/"
+    }
+  },
+  "purdue": {
+    "Data Science": {
+      "url": "https://admissions.purdue.edu/majors/data-science/"
+    },
+    "Electrical Engineering": {
+      "url": "https://admissions.purdue.edu/majors/electrical-engineering/"
+    },
+    "Mechanical Engineering": {
+      "url": "https://admissions.purdue.edu/majors/mechanical-engineering/"
+    },
+    "Business Administration": {
+      "url": "https://admissions.purdue.edu/majors/general-management/",
+      "related": "General Management"
+    },
+    "Economics": {
+      "url": "https://admissions.purdue.edu/majors/economics-school-of-business/"
+    },
+    "Biology": {
+      "url": "https://admissions.purdue.edu/majors/biology/"
+    },
+    "Psychology": {
+      "url": "https://admissions.purdue.edu/majors/brain-and-behavioral-sciences/",
+      "related": "Brain and Behavioral Sciences"
+    },
+    "Mathematics": {
+      "url": "https://admissions.purdue.edu/majors/mathematics/"
+    },
+    "Political Science": {
+      "url": "https://admissions.purdue.edu/majors/political-science/"
+    }
+  },
+  "asu": {
+    "Data Science": {
+      "url": "https://degrees.asu.edu/bachelors/major/ASU00/LADATSCIBS/data-science"
+    },
+    "Electrical Engineering": {
+      "url": "https://degrees.asu.edu/bachelors/major/ASU00/ESEEEBSE/electrical-engineering"
+    },
+    "Mechanical Engineering": {
+      "url": "https://degrees.asu.edu/bachelors/major/ASU00/ESMAEMBSE/mechanical-engineering"
+    },
+    "Business Administration": {
+      "url": "https://degrees.asu.edu/bachelors/major/ASU00/BABUSBABA/business-business-administration",
+      "related": "Business BA, Business Administration concentration"
+    },
+    "Economics": {
+      "url": "https://degrees.asu.edu/bachelors/major/ASU00/BAECNBS/economics/"
+    },
+    "Biology": {
+      "url": "https://degrees.asu.edu/bachelors/major/ASU00/LABSCBS/biological-sciences",
+      "related": "Biological Sciences"
+    },
+    "Psychology": {
+      "url": "https://degrees.asu.edu/bachelors/major/ASU00/LAPGSBS/psychology"
+    },
+    "Mathematics": {
+      "url": "https://degrees.asu.edu/bachelors/major/ASU00/LAMATBS/mathematics"
+    },
+    "Political Science": {
+      "url": "https://degrees.asu.edu/bachelors/major/ASU00/LAPOSBS/political-science"
+    }
+  }
+}

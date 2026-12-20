@@ -1,0 +1,52 @@
+{
+  "11.0701": {
+    "description": "Computer science explores how algorithms and software solve problems. Students who enjoy building apps, designing games, automating repetitive tasks or experimenting with artificial intelligence can try writing a program that finds a route through a maze.",
+    "skills": "Programming, algorithms, debugging, data structures, software design and computational thinking",
+    "career_paths": "Software developer, game programmer, computer systems analyst"
+  },
+  "30.7001": {
+    "description": "Data science combines statistics and programming to find patterns and test predictions. If you enjoy sports statistics, charts or figuring out what makes a prediction trustworthy, try using historical scores to forecast a team's next game.",
+    "skills": "Probability, statistical inference, data cleaning, visualization, machine learning and explaining uncertainty",
+    "career_paths": "Data analyst, data scientist, business intelligence analyst"
+  },
+  "14.1001": {
+    "description": "Electrical engineering studies circuits, power, signals and electronic devices. Students interested in sensors, robotics, renewable energy or audio equipment might design a circuit that helps a robot detect obstacles.",
+    "skills": "Circuit design, electronics, calculus, embedded programming, signal processing and laboratory measurement",
+    "career_paths": "Electrical engineer, embedded systems engineer, power systems engineer"
+  },
+  "14.1901": {
+    "description": "Mechanical engineering uses physics to design machines and understand motion, forces and heat. If you enjoy bikes, engines, building robots or 3D printing, try designing and testing a robotic gripper.",
+    "skills": "Mechanics, thermodynamics, materials, computer-aided design, prototyping and testing",
+    "career_paths": "Mechanical engineer, manufacturing engineer, product design engineer"
+  },
+  "52.0201": {
+    "description": "Business administration explores how organizations coordinate people, money and operations. Students who like entrepreneurship, running clubs, marketing or leading teams can plan a small product launch and estimate its costs.",
+    "skills": "Accounting, budgeting, operations, marketing, team leadership and business communication",
+    "career_paths": "Operations analyst, marketing coordinator, entrepreneur"
+  },
+  "45.0601": {
+    "description": "Economics studies choices under scarcity and how incentives shape markets and public policy. If you wonder why rents rise, how trade works or what taxes change, try comparing housing prices with local construction trends.",
+    "skills": "Microeconomics, macroeconomics, econometrics, quantitative modeling and policy analysis",
+    "career_paths": "Economic research assistant, policy analyst, market research analyst"
+  },
+  "26.0101": {
+    "description": "Biology explores living systems from DNA and cells to ecosystems. Students curious about genetics, wildlife, human health or conservation might investigate how sunlight affects plant growth.",
+    "skills": "Experimental design, microscopy, genetics, ecology, field observation and laboratory analysis",
+    "career_paths": "Biological technician, conservation specialist, laboratory research assistant"
+  },
+  "42.0101": {
+    "description": "Psychology investigates thought, emotion and behavior through evidence. If you wonder how memory, stress, development or relationships shape daily life, explore how researchers test whether sleep affects learning.",
+    "skills": "Behavioral research, cognitive science, statistics, ethical study design and careful observation",
+    "career_paths": "Behavioral research assistant, user research assistant, human resources specialist"
+  },
+  "27.0101": {
+    "description": "Mathematics studies patterns, abstract structures and logical proofs. Students who enjoy puzzles, elegant arguments, number patterns and mathematical modeling can explore why a geometric rule always holds.",
+    "skills": "Proof writing, calculus, linear algebra, discrete mathematics, abstraction and quantitative reasoning",
+    "career_paths": "Quantitative analyst, actuarial analyst, operations research analyst"
+  },
+  "45.1001": {
+    "description": "Political science examines government, elections, power and international relations. Students drawn to debate, law, civic action or diplomacy might compare voting systems and investigate how they affect representation.",
+    "skills": "Comparative politics, political theory, public policy research, argumentation and analytical writing",
+    "career_paths": "Legislative assistant, public affairs specialist, policy researcher"
+  }
+}

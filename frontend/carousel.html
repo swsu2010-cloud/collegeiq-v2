@@ -1,0 +1,23 @@
+<div class="major-arrows">
+  <button type="button" aria-label="Previous major"></button>
+  <button type="button" aria-label="Next major"></button>
+</div>
+<script>
+(() => {
+  const controls = document.querySelector('.st-key-major_carousel .major-arrows');
+  if (!controls) return;
+  controls.onclick = event => {
+    const button = event.target.closest('button');
+    const row = controls.closest('.st-key-major_carousel').querySelector('.st-key-major_track');
+    if (!button || !row) return;
+    const card = row.querySelector('[class*="st-key-card_"]');
+    if (!card) return;
+    const step = card.getBoundingClientRect().width + parseFloat(getComputedStyle(row).columnGap);
+    const end = row.scrollWidth - row.clientWidth;
+    const next = button === controls.lastElementChild;
+    const left = next ? (row.scrollLeft >= end - 1 ? 0 : row.scrollLeft + step)
+                      : (row.scrollLeft <= 1 ? end : row.scrollLeft - step);
+    row.scrollTo({left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+  };
+})();
+</script>

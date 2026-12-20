@@ -1,0 +1,165 @@
+1
+00:00:00,310 --> 00:00:04,034
+Imagine you’re a high school
+junior who loves building robots.
+
+2
+00:00:04,372 --> 00:00:07,469
+Do you study the circuits,
+the moving parts, or the code?
+
+3
+00:00:07,807 --> 00:00:09,829
+And which colleges fit your budget?
+
+4
+00:00:10,167 --> 00:00:12,230
+That’s where CollegeIQ comes in.
+
+5
+00:00:12,560 --> 00:00:14,785
+Here, we pick coding and robotics.
+
+6
+00:00:14,914 --> 00:00:17,734
+Ollama runs the Qwen 3
+embedding model locally,
+
+7
+00:00:17,754 --> 00:00:20,111
+turning those interests into a vector.
+
+8
+00:00:20,240 --> 00:00:24,837
+In Supabase, pgvector ranks ten
+major profiles by similarity.
+
+9
+00:00:24,966 --> 00:00:29,330
+That’s how we find electrical engineering,
+even without typing those words.
+
+10
+00:00:29,660 --> 00:00:31,711
+Now watch the profile on the right.
+
+11
+00:00:31,858 --> 00:00:35,055
+When I type “research,”
+a language model through
+
+12
+00:00:35,075 --> 00:00:38,159
+OpenRouter recognizes
+it as an academic goal.
+
+13
+00:00:38,306 --> 00:00:42,630
+Python checks the structured response
+and updates the Streamlit interface.
+
+14
+00:00:42,960 --> 00:00:45,689
+LangGraph tracks what’s
+missing, and LangChain
+
+15
+00:00:45,709 --> 00:00:48,039
+connects the chat to specialist tools.
+
+16
+00:00:48,187 --> 00:00:52,491
+Here, the student sets a yearly tuition
+budget of fifty thousand dollars.
+
+17
+00:00:52,639 --> 00:00:55,230
+The profile stays in
+memory for this session.
+
+18
+00:00:55,560 --> 00:00:57,655
+Why ask about the student’s home state?
+
+19
+00:00:57,780 --> 00:01:01,382
+A California resident may
+qualify for in-state tuition.
+
+20
+00:01:01,507 --> 00:01:05,231
+We use SQL to look up
+tuition and fees in Postgres.
+
+21
+00:01:05,356 --> 00:01:09,230
+Those figures come from
+the federal IPEDS database.
+
+22
+00:01:09,560 --> 00:01:12,195
+Where they want to study
+is a separate question.
+
+23
+00:01:12,594 --> 00:01:14,991
+Here, they’d like to stay in California.
+
+24
+00:01:15,389 --> 00:01:17,899
+That preference affects the ranking, while
+
+25
+00:01:17,919 --> 00:01:20,930
+residency determines which
+tuition figure we use.
+
+26
+00:01:21,260 --> 00:01:24,136
+Suppose the student asks,
+“How can I join a lab?”
+
+27
+00:01:24,266 --> 00:01:28,864
+The research agent retrieves passages
+from official university pages.
+
+28
+00:01:28,993 --> 00:01:31,842
+The model uses them to
+answer with citations.
+
+29
+00:01:31,971 --> 00:01:34,930
+That’s retrieval-augmented
+generation, or RAG.
+
+30
+00:01:35,260 --> 00:01:40,392
+For the shortlist, Python scores interests,
+program evidence, cost, and location.
+
+31
+00:01:40,711 --> 00:01:45,930
+UCLA ranks first for electrical engineering,
+followed by Berkeley and Stanford.
+
+32
+00:01:46,260 --> 00:01:48,732
+The program link takes you
+straight to the source.
+
+33
+00:01:48,865 --> 00:01:52,600
+UCLA earns full points for
+location and affordability.
+
+34
+00:01:52,733 --> 00:01:56,381
+That score of 70.2 measures
+fit, not admission odds.
+
+35
+00:01:56,514 --> 00:01:59,160
+Now the student has a
+shortlist they can explain.

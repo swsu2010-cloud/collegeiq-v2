@@ -1,0 +1,151 @@
+import unittest
+from unittest.mock import patch
+from langchain_core.messages import AIMessage, ToolMessage
+
+from services.collegeiq import CollegeIQ
+from tests.test_orchestrator import Router
+from tests.test_college_tools import test_engine as make_engine
+
+
+class MajorRouter(Router):
+    def invoke(self, messages, **options):
+        if messages[0].text.startswith("Route one"):
+            return super().invoke(messages, **options)
+        if isinstance(messages[-1], ToolMessage):
+            return AIMessage(content="Try Computer Science.")
+        return AIMessage(content="", tool_calls=[dict(id="1", name="search_similar_majors",
+                         args={"interests": "coding"})])
+
+
+class ServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.app = CollegeIQ()
+        self.app.engine = make_engine()
+        self.addCleanup(self.app.close)
+        self.model = MajorRouter()
+        self.enterContext(patch("agents.conversation_orchestrator.agent.create_model", return_value=self.model))
+        self.rows = [dict(cip_code="11.0701", name="Computer Science")]
+
+    def test_choice_to_chat_and_back(self):
+        with patch("services.collegeiq.search", return_value=self.rows):
+            self.app.choose(["Coding"])
+            self.assertIsNone(self.app.chat)
+            self.model.queue.append(dict(route="collect", question="Where?", changes={"budget": 30000}))
+            self.app.ask("My budget is 30000")
+            self.assertEqual(self.model.requests[0]["history"][0][0], "I enjoy Coding.")
+            self.app.change(budget=40000)
+            self.app.choose(["Robotics"])
+            self.assertEqual(self.app.chat.profile["interests"], "Coding, Robotics")
+            self.assertEqual(self.app.chat.profile["budget"], 40000)
+            self.assertEqual(len(self.model.requests), 1)
+
+    def test_typed_turn_preserves_structured_matches_without_second_search(self):
+        self.model.queue.append(dict(route="majors", question="Explore coding", changes={"interests": "coding"}))
+        with patch("agents.major_discovery.tools.search", return_value=self.rows) as lookup, \
+             patch("services.collegeiq.search") as fallback:
+            self.app.ask("I love coding")
+            lookup.assert_called_once()
+            fallback.assert_not_called()
+            self.assertEqual(self.app.matches, ["11.0701"])
+            self.assertEqual(self.app.turns[-1][-1], "Try Computer Science.")
+
+    def test_profile_prompts_and_context(self):
+        with patch("services.collegeiq.search", return_value=self.rows):
+            self.app.choose(["Coding", "Robotics"])
+        def latest():
+            return self.app.transcript[-1][1]
+
+        self.assertIn("building projects", latest())
+        self.model.queue.append(dict(route="collect", question="Got it.",
+                                     changes={"academic_preferences": "research"}))
+        self.app.ask("Research")
+        self.assertIn("building projects", self.model.requests[-1]["history"][-1][1])
+        self.assertIn("yearly budget", latest())
+        self.app.change(budget=0)
+        self.assertIn("live in", latest())
+        self.app.change(residency="CA")
+        self.assertIn("study in", latest())
+        self.app.change(preferred_states=["AZ"])
+        self.assertEqual(latest(), "Got it.")
+        self.assertEqual(len(self.model.requests), 1)
+
+    def test_no_duplicate_questions(self):
+        self.app.change(interests="biology")
+        self.app.turns.append(("Hello", "What do you like about biology?"))
+        self.assertEqual(self.app.transcript, self.app.turns)
+        self.app.turns.append(("Labs", "That helps."))
+        self.app.turns = self.app.transcript
+        self.app.turns.append(("Tell me more", "Some students like fieldwork."))
+        self.assertEqual(self.app.transcript, self.app.turns)
+
+    def test_personalized_wording_reaches_history_without_extra_calls(self):
+        question = "Would you like to study biology in a lab or in the field?"
+        self.model.queue.append(dict(route="collect", question="Biology sounds interesting.",
+                                     changes={"interests": "biology"},
+                                     follow_up={"field": "academic_preferences", "text": question}))
+        with patch("services.collegeiq.search", return_value=self.rows):
+            self.app.ask("I love biology")
+        self.assertIn(question, self.app.transcript[-1][1])
+        self.assertEqual(self.app.transcript[-1][1].count("?"), 1)
+        self.assertEqual(len(self.model.requests), 1)
+
+        self.model.queue.append(dict(route="collect", question="Fieldwork sounds good.",
+                                     changes={"academic_preferences": "fieldwork", "budget": 0},
+                                     follow_up={"field": "residency", "text": "Which state is home for you?"}))
+        self.app.ask("Fieldwork, and I need tuition to be zero")
+        self.assertIn(question, self.model.requests[-1]["history"][-1][1])
+        self.assertIn("Which state is home", self.app.transcript[-1][1])
+        self.assertEqual(len(self.model.requests), 2)
+        self.app.change(residency="CA")
+        self.assertIn("study in", self.app.transcript[-1][1])
+        self.assertNotIn("Which state is home", self.app.transcript[-1][1])
+
+    def test_invalid_suggestion_keeps_profile_and_uses_template(self):
+        for candidate in [
+            {"field": "budget", "text": "How much can you spend?"},
+            {"field": "academic_preferences", "text": "Lab work? Or internships?"},
+            {"field": "academic_preferences", "text": "Use [this](https://example.org)?"},
+            "unexpected format",
+        ]:
+            with self.subTest(candidate=candidate):
+                app = CollegeIQ()
+                app.engine = self.app.engine
+                self.model.queue.append(dict(route="collect", question="Great.",
+                                             changes={"interests": "coding"}, follow_up=candidate))
+                with patch("services.collegeiq.search", return_value=self.rows):
+                    app.ask("I like coding")
+                self.assertEqual(app.profile["interests"], "coding")
+                self.assertIn("building projects", app.transcript[-1][1])
+                app.chat.close()
+
+    def test_same_field_is_not_repeated_in_different_words(self):
+        with patch("services.collegeiq.search", return_value=self.rows):
+            self.app.choose(["Coding"])
+        self.assertIn("building projects", self.app.transcript[-1][1])
+        self.model.queue.append(dict(route="collect", question="We can come back to that.",
+                                     follow_up={"field": "academic_preferences",
+                                                "text": "Would you like an internship?"}))
+        self.app.ask("I am not sure yet")
+        self.assertEqual(self.app.transcript[-1][1], "We can come back to that.")
+
+    def test_incomplete_profile_skips_retrieval(self):
+        self.app.change(interests="Coding")
+        with patch("services.collegeiq.retrieve") as retrieve:
+            with self.assertRaisesRegex(ValueError, "Complete your profile"):
+                self.app.shortlist()
+            retrieve.assert_not_called()
+
+    def test_semantic_cache_invalidation(self):
+        self.app.change(interests="Coding", residency="CA", academic_preferences="projects",
+                        budget=40000, preferred_states=["AZ"])
+        with patch("services.collegeiq.retrieve", return_value=(self.rows, {}, {})) as retrieve, \
+             patch("services.collegeiq.rank", return_value={"recommendations": []}):
+            self.app.shortlist()
+            self.app.change(budget=0, preferred_states=["ca"])
+            self.assertIsNone(self.app.results)
+            self.app.shortlist()
+            retrieve.assert_called_once()
+            self.app.change(academic_preferences="research")
+            self.assertIsNone(self.app.evidence)
+            self.app.change(interests=None)
+            self.assertIsNone(self.app.matches)
