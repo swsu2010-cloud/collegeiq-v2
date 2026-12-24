@@ -10,6 +10,11 @@ __pycache__/
 *.sqlite*
 backend/data/
 
+# Local interview materials
+/submission/CollegeIQ-VP-Product.pdf
+/submission/CollegeIQ-VP-Product.html
+/submission/CollegeIQ-Pricing-Lab.html
+
 # Video files in any directory, regardless of extension case
 *.[mM][pP]4
 *.[mM][oO][vV]
