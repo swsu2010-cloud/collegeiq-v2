@@ -7,25 +7,13 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from agents.college_data.tools.queries import DISCIPLINES, SCHOOLS, normalize
 from agents.majors import MAJORS
+from agents.conversation_orchestrator.prompts import DIRECT_TITLE
 from agents.college_research.sources import SCHOOLS as CAMPUSES
-from agents.college_recommendation.schemas import STATES
+from agents.states import STATE_NAMES, STATES, normalize_state
 from agents.conversation_orchestrator.tools.preferences import next_profile_field
+from observability.callbacks import simulated_call
 
 
-STATE_NAMES = {
-    "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA",
-    "colorado": "CO", "connecticut": "CT", "delaware": "DE", "district of columbia": "DC",
-    "florida": "FL", "georgia": "GA", "hawaii": "HI", "idaho": "ID", "illinois": "IL",
-    "indiana": "IN", "iowa": "IA", "kansas": "KS", "kentucky": "KY", "louisiana": "LA",
-    "maine": "ME", "maryland": "MD", "massachusetts": "MA", "michigan": "MI",
-    "minnesota": "MN", "mississippi": "MS", "missouri": "MO", "montana": "MT",
-    "nebraska": "NE", "nevada": "NV", "new hampshire": "NH", "new jersey": "NJ",
-    "new mexico": "NM", "new york": "NY", "north carolina": "NC", "north dakota": "ND",
-    "ohio": "OH", "oklahoma": "OK", "oregon": "OR", "pennsylvania": "PA",
-    "rhode island": "RI", "south carolina": "SC", "south dakota": "SD", "tennessee": "TN",
-    "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA", "washington": "WA",
-    "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY",
-}
 STATE_PATTERN = re.compile(r"\b(?:" + "|".join(STATE_NAMES) + r"|[a-z]{2})\b", re.I)
 ADMISSIONS = r"\b(acceptance|admission[s]?|admit rate)\b"
 TUITION = r"\b(tuition|costs?|fees)\b"
@@ -35,9 +23,10 @@ PROFILE_MARKER = "\nUse this current profile, replacing any previous one: "
 def states_in(message):
     codes = []
     for token in STATE_PATTERN.findall(message):
-        code = STATE_NAMES.get(token.lower(), token.upper())
-        if code in STATES and (token not in ("in", "or", "me", "hi", "ok") or len(message) == 2):
-            codes.append(code)
+        if token.lower() not in STATE_NAMES and token.upper() not in STATES:
+            continue
+        if token not in ("in", "or", "me", "hi", "ok") or len(message) == 2:
+            codes.append(normalize_state(token))
     return list(dict.fromkeys(codes))
 
 
@@ -58,7 +47,21 @@ def decide(context):
     changes = {}
 
     def route(name, reply=None):
-        return call("Decision", route=name, question=reply or message, changes=changes)
+        title = None
+        if name == "majors" or (name == "collect" and changes.get("interests")):
+            topics = matches(changes.get("interests") or message, DISCIPLINES)
+            title = f"Majors for your interest in {MAJORS[topics[0]].lower()}" if topics else "Majors you might like"
+        elif name == "data":
+            title = "College facts at a glance"
+            if re.search(TUITION, text):
+                title = "What tuition and fees could cost"
+            elif re.search(ADMISSIONS, text):
+                title = "Acceptance rates at your selected colleges"
+        elif name == "research":
+            title = "A closer look at your program"
+        elif name == "recommend":
+            title = "College matches for your goals"
+        return call("Decision", route=name, question=reply or message, changes=changes, card_title=title)
 
     picks = re.match(r"I enjoy ([^.]+)\. (.+)", message, re.S)
     if picks:
@@ -76,13 +79,24 @@ def decide(context):
         return route("data")
     if matches(text, DISCIPLINES) and matches(text, SCHOOLS):
         return route("research")
+    if matches(text, SCHOOLS) and re.match(r"(tell me about|compare|show me|where is)\b", text):
+        return route("data")
     if "?" in text or re.match(r"(show|find|tell|what|which|how|compare)\b", text):
         if matches(text, DISCIPLINES) or "major" in text:
             return route("majors")
         return route("collect", "In demo chat, try a major, a college’s acceptance rate, or a tuition question.")
 
     money = re.search(r"\b(\d[\d,]*)\s*(k)?\b", text)
-    if money and (field == "budget" or "$" in text or "budget" in text):
+    if text.startswith("my academic goal is "):
+        changes["academic_preferences"] = message[len("My academic goal is "):]
+        reply = "I’ll use that academic goal."
+    elif text.startswith("i'd like to study in "):
+        codes = states_in(message[len("I'd like to study in "):])
+        if not codes:
+            return route("collect", "Which states would you like to study in?")
+        changes["preferred_states"] = codes
+        reply = "I’ll prioritize colleges in " + ", ".join(codes) + "."
+    elif money and (field == "budget" or "$" in text or "budget" in text):
         amount = int(money[1].replace(",", "")) * (1000 if money[2] else 1)
         changes["budget"] = amount
         reply = f"I’ll compare annual tuition and fees against ${amount:,}."
@@ -110,7 +124,7 @@ def decide(context):
     if next_profile_field({**profile, **changes}) is None:
         if context.get("pending") == "recommend":
             return route("recommend")
-        reply += " Your profile is ready. Select **Find my top 3** to see your matches."
+        reply += " Your profile is ready."
     return route("collect", reply)
 
 
@@ -124,6 +138,8 @@ def summarize(result):
         return "Your interests line up with " + ", ".join(row["name"] for row in data) + "."
     if result.name == "get_major_details":
         return f"**{data['name']}** — {data['description']}"
+    if result.name == "compare_colleges":
+        return "IPEDS college profiles · " + ", ".join(r["name"] for r in data["details"]["colleges"])
     if result.name == "get_admission_stats":
         return f"Fall {data['fall']} acceptance rates (IPEDS)\n\n" + "\n".join(
             f"- {r['name']} — {r['acceptance_rate_pct']}%" for r in data["admissions"]
@@ -154,8 +170,14 @@ class SimulatedChat:
     def bind_tools(self, tools, **kwargs):
         return SimulatedChat({tool.name if hasattr(tool, "name") else tool.__name__ for tool in tools})
 
+    @simulated_call
     def invoke(self, messages, config=None, **kwargs):
         last = messages[-1]
+        if messages[0].text.startswith(DIRECT_TITLE):
+            data = json.loads(last.text)
+            if data["kind"] == "majors":
+                return AIMessage(content=f"Majors to explore, starting with {data['labels'][0]}")
+            return AIMessage(content="College and major matches for you")
         if "Decision" in self.names:
             return decide(json.loads(last.text))
         if isinstance(last, ToolMessage):
@@ -174,6 +196,8 @@ class SimulatedChat:
                 return call("get_admission_stats", colleges=schools or None)
             if re.search(TUITION, question, re.I):
                 return call("get_tuition_costs", colleges=schools or None)
+            if schools:
+                return call("compare_colleges", colleges=schools, criteria=["details", "costs", "admissions"])
         if "search_college_programs" in self.names and subjects:
             return call("search_college_programs", major=MAJORS[subjects[0]], schools=schools or None,
                         question=question)

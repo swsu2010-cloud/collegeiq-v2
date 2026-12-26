@@ -5,6 +5,7 @@ from unittest.mock import patch
 from langchain_core.messages import AIMessage, ToolMessage
 from agents.college_recommendation.agent import CollegeRecommendationAgent
 from agents.college_recommendation.schemas import Preferences
+from agents.states import STATE_NAMES
 from agents.college_recommendation.tools import ranking
 from agents.college_recommendation.tools.scoring import pricing, score
 from tests.test_college_tools import test_engine as fixture
@@ -16,6 +17,17 @@ class RankingTests(unittest.TestCase):
                      dict(interests="math", residency="XX")]:
             with self.assertRaises(ValueError):
                 Preferences(**args)
+
+    def test_state_normalization(self):
+        self.assertEqual(len(set(STATE_NAMES.values())), 51)
+        for name, code in STATE_NAMES.items():
+            with self.subTest(state=name):
+                profile = Preferences(interests="biology", residency=f" {name.title()} ",
+                                      preferred_states=[code.lower(), name])
+                self.assertEqual(profile.residency, code)
+                self.assertEqual(profile.preferred_states, [code])
+        with self.assertRaises(ValueError):
+            Preferences(interests="biology", preferred_states=["California", "XX"])
 
     def test_budget(self):
         cost = dict(in_state_tuition_plus_fees=20, out_state_tuition_plus_fees=40)

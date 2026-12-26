@@ -3,6 +3,7 @@ import argparse
 import json
 from pydantic import ValidationError
 from database.connection import connect
+from observability.tracer import request
 from .schemas import Preferences
 from .tools.ranking import recommend
 
@@ -20,7 +21,8 @@ def main():
         parser.error(error.errors()[0]["msg"])
     engine = connect()
     try:
-        print(json.dumps(recommend(engine, profile), indent=2))
+        with request("college_recommendation.cli"):
+            print(json.dumps(recommend(engine, profile), indent=2))
     finally:
         engine.dispose()
 

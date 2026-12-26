@@ -1,5 +1,7 @@
 from agents.majors import MAJORS
 
+TITLE_GUIDE = "Connect the returned majors to a shared academic theme or a stated interest."
+
 SYSTEM = f"""Help high school juniors explore these majors: {', '.join(MAJORS.values())}.
 Use the CollegeIQ profiles from your tools as the evidence for answers.
 Ask one follow-up question if interests are unclear. To make a recommendation, call

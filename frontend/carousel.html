@@ -1,23 +1,111 @@
-<div class="major-arrows">
-  <button type="button" aria-label="Previous major"></button>
-  <button type="button" aria-label="Next major"></button>
+<div class="ticker-controls" role="group" aria-label="College ticker" data-order="__ORDER__" data-saved="__SAVED__">
+  <button type="button" aria-label="Previous college"></button>
+  <button type="button" class="ticker-toggle" aria-label="Pause college ticker"></button>
+  <button type="button" aria-label="Next college"></button>
 </div>
 <script>
 (() => {
-  const controls = document.querySelector('.st-key-major_carousel .major-arrows');
+  const ticker = document.querySelector('.st-key-college_ticker');
+  const controls = ticker?.querySelector('.ticker-controls');
   if (!controls) return;
-  controls.onclick = event => {
-    const button = event.target.closest('button');
-    const row = controls.closest('.st-key-major_carousel').querySelector('.st-key-major_track');
-    if (!button || !row) return;
-    const card = row.querySelector('[class*="st-key-card_"]');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+  // Chat results stay manual. Delegate so new groups work after each rerun.
+  const workspace = ticker.closest('.st-key-workspace');
+  workspace.onclick = event => {
+    const button = event.target.closest('.carousel-arrows button');
+    if (!button) return;
+    const arrows = button.parentElement;
+    const row = workspace.querySelector('.st-key-deck_' + arrows.dataset.deck);
+    const card = row?.firstElementChild;
     if (!card) return;
     const step = card.getBoundingClientRect().width + parseFloat(getComputedStyle(row).columnGap);
     const end = row.scrollWidth - row.clientWidth;
-    const next = button === controls.lastElementChild;
+    const next = button === arrows.lastElementChild;
     const left = next ? (row.scrollLeft >= end - 1 ? 0 : row.scrollLeft + step)
                       : (row.scrollLeft <= 1 ? end : row.scrollLeft - step);
-    row.scrollTo({left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    row.scrollTo({left, behavior: reduced.matches ? 'instant' : 'smooth'});
   };
+
+  const order = controls.dataset.order.split(' ');
+  const saved = Number(controls.dataset.saved);
+  const previous = ticker.motion;
+  const state = ticker.motion = {order, saved, paused: previous?.paused ?? reduced.matches};
+  const deadline = performance.now() + 2000;
+  function setup() {
+    if (!ticker.isConnected || ticker.motion !== state) return;
+    const row = ticker.querySelector('.st-key-college_track');
+    const cells = Array.from(row?.children || []);
+    if (cells.length !== order.length || !order.every((key, i) =>
+        cells[i].querySelector('.st-key-visit_' + key + ' button'))) {
+      if (performance.now() < deadline) requestAnimationFrame(setup);
+      return;
+    }
+
+    // Each real button travels one circuit. Reset a cell only when it is
+    // fully outside the clip, avoiding duplicate links and Streamlit keys.
+    const step = 8500;
+    const duration = cells.length * step;
+    const changed = previous && previous.order.join(' ') !== controls.dataset.order;
+    const time = changed ? 0 : previous?.animations?.[0]?.currentTime || 0;
+    previous?.animations?.forEach(animation => animation.cancel());
+    const animations = state.animations = cells.map((cell, i) => {
+      const ahead = cells.length - 1 - i;
+      const animation = cell.animate([
+        {transform: 'translateX(' + ahead * 100 + '%)'},
+        {transform: 'translateX(' + (-1 - i) * 100 + '%)'}
+      ], {duration, delay: -ahead * step, iterations: Infinity});
+      animation.currentTime = time;
+      return animation;
+    });
+    if (changed && saved > previous.saved && !reduced.matches) {
+      cells[0].firstElementChild.animate(
+        [{transform:'translateX(-35%)', opacity:0.4}, {transform:'none', opacity:1}],
+        {duration:390, easing:'ease-out'});
+    }
+
+    const toggle = controls.querySelector('.ticker-toggle');
+    let touching = false;
+    function update() {
+      const hover = matchMedia('(hover: hover)').matches && row.matches(':hover');
+      const stop = state.paused || touching || hover || row.matches(':focus-within');
+      for (const animation of animations) stop ? animation.pause() : animation.play();
+      toggle.dataset.paused = state.paused;
+      toggle.title = (state.paused ? 'Play' : 'Pause') + ' college ticker';
+      toggle.setAttribute('aria-label', toggle.title);
+    }
+    function show(index) {
+      const position = (index * step + duration) % duration;
+      for (const animation of animations) animation.currentTime = position;
+    }
+    function advance(direction) {
+      const position = animations[0].currentTime / step;
+      show(direction > 0 ? Math.floor(position) + 1 : Math.ceil(position) - 1);
+    }
+    controls.firstElementChild.onclick = () => advance(-1);
+    controls.lastElementChild.onclick = () => advance(1);
+    toggle.onclick = () => { state.paused = !state.paused; update(); };
+    row.onpointerenter = row.onpointerleave = update;
+    row.onfocusin = event => {
+      update();
+      const index = cells.findIndex(cell => cell.contains(event.target));
+      if (index < 0 || !event.target.matches(':focus-visible')) return;
+      const box = cells[index].getBoundingClientRect();
+      const bounds = row.getBoundingClientRect();
+      if (box.left < bounds.left || box.right > bounds.right) show(index);
+    };
+    row.onfocusout = () => requestAnimationFrame(update);
+    let start;
+    row.ontouchstart = event => { start = event.touches[0].clientX; touching = true; update(); };
+    row.ontouchend = event => {
+      const delta = start - event.changedTouches[0].clientX;
+      if (Math.abs(delta) > 35) advance(Math.sign(delta));
+      touching = false;
+      update();
+    };
+    row.ontouchcancel = () => { touching = false; update(); };
+    update();
+  }
+  requestAnimationFrame(setup);
 })();
 </script>

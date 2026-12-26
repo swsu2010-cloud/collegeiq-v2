@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 
 from embeddings.ollama import MODEL, validate_vectors, generate_embeddings
+from observability.tracer import event
 from .tools.catalog import catalog
 from .tools.embeddings import embed_interests
 
@@ -40,7 +41,10 @@ def rank(query_vector, vectors, limit=3):
 
 def match(interests, path=CACHE, *, client=None):
     query = embed_interests(interests, client=client)
-    return rank(query, prepare(path, client=client))
+    results = rank(query, prepare(path, client=client))
+    event("rag.matches", "major similarity", source="local vectors", matches=[
+        {"major": r["name"], "similarity": r["similarity"]} for r in results])
+    return results
 
 
 def export_sql(vectors, path):

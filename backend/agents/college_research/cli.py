@@ -1,6 +1,7 @@
 import argparse
 import json
 from database.connection import connect
+from observability.tracer import request
 from .tools.search import search
 from .sources import SCHOOLS
 
@@ -26,7 +27,9 @@ def main():
         return
     engine = connect() if args.supabase else None
     try:
-        print(json.dumps(search(args.question, engine, schools=args.school, major=args.major or "Computer Science"), indent=2, default=str))
+        with request("college_research.cli"):
+            results = search(args.question, engine, schools=args.school, major=args.major or "Computer Science")
+            print(json.dumps(results, indent=2, default=str))
     finally:
         if engine is not None:
             engine.dispose()

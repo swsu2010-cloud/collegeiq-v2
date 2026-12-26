@@ -24,6 +24,7 @@ class ServiceTests(unittest.TestCase):
         self.addCleanup(self.app.close)
         self.model = MajorRouter()
         self.enterContext(patch("agents.conversation_orchestrator.agent.create_model", return_value=self.model))
+        self.enterContext(patch("agents.card_response.create_model", return_value=self.model))
         self.rows = [dict(cip_code="11.0701", name="Computer Science")]
 
     def test_choice_to_chat_and_back(self):
@@ -40,14 +41,55 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(len(self.model.requests), 1)
 
     def test_typed_turn_preserves_structured_matches_without_second_search(self):
-        self.model.queue.append(dict(route="majors", question="Explore coding", changes={"interests": "coding"}))
+        self.model.queue.append(dict(route="majors", question="Explore coding", changes={"interests": "coding"},
+                                     card_title="Where coding could take you"))
         with patch("agents.major_discovery.tools.search", return_value=self.rows) as lookup, \
              patch("services.collegeiq.search") as fallback:
             self.app.ask("I love coding")
             lookup.assert_called_once()
             fallback.assert_not_called()
             self.assertEqual(self.app.matches, ["11.0701"])
+            self.assertEqual(self.app.cards[0].title, "Where coding could take you")
+            self.assertEqual(len(self.model.requests), 1)
             self.assertEqual(self.app.turns[-1][-1], "Try Computer Science.")
+
+    def test_bad_title_does_not_lose_profile_or_reuse_previous_title(self):
+        self.model.queue.extend([
+            dict(route="majors", question="Coding", card_title="Study software development"),
+            dict(route="collect", question="Got it.", changes={"interests": "biology"},
+                 card_title="<b>Injected</b>"),
+        ])
+        with patch("agents.major_discovery.tools.search", return_value=self.rows), \
+             patch("services.collegeiq.search", return_value=self.rows):
+            self.app.ask("Show me coding majors")
+            self.app.ask("I like biology")
+        self.assertEqual(self.app.cards[0].title, "Study software development")
+        self.assertIsNone(self.app.cards[1].title)
+        self.assertEqual(self.app.profile["interests"], "biology")
+
+    def test_direct_heading_is_cached_and_contains_only_public_labels(self):
+        with patch("services.collegeiq.search", return_value=self.rows), \
+             patch("agents.card_response.create_model") as create:
+            create.return_value.invoke.return_value = AIMessage(content="Your path into computing")
+            self.app.choose(["Coding"])
+            self.app.choose(["Robotics"])
+            create.return_value.invoke.assert_called_once()
+            prompt = create.return_value.invoke.call_args.args[0][-1].text
+        self.assertIn("Computer Science", prompt)
+        self.assertNotIn("Coding", prompt)
+        self.assertEqual(self.app.cards[1].title, "Your path into computing")
+
+    def test_shortlist_is_available_after_failed_heading_without_retry(self):
+        self.app.change(interests="coding", academic_preferences="research", budget=35000,
+                        residency="CA", preferred_states=["CA"])
+        self.app.results = dict(recommendations=[dict(college="Stanford", discipline="Computer Science", score=80)])
+        with patch("agents.card_response.create_model") as create:
+            create.return_value.invoke.side_effect = RuntimeError("unavailable")
+            self.app.shortlist(in_chat=True)
+            self.app.shortlist(in_chat=True)
+            create.return_value.invoke.assert_called_once()
+        self.assertIsNone(self.app.cards[0].title)
+        self.assertEqual(self.app.cards[1].items[0]["college"], "Stanford")
 
     def test_profile_prompts_and_context(self):
         with patch("services.collegeiq.search", return_value=self.rows):
@@ -56,10 +98,10 @@ class ServiceTests(unittest.TestCase):
             return self.app.transcript[-1][1]
 
         self.assertIn("building projects", latest())
-        self.model.queue.append(dict(route="collect", question="Got it.",
-                                     changes={"academic_preferences": "research"}))
         self.app.ask("Research")
-        self.assertIn("building projects", self.model.requests[-1]["history"][-1][1])
+        self.assertEqual(self.app.profile["academic_preferences"], "Research")
+        self.assertIn("building projects", self.app.turns[0][1])
+        self.assertFalse(self.app.chat.specialists)
         self.assertIn("yearly budget", latest())
         self.app.change(budget=0)
         self.assertIn("live in", latest())
@@ -67,7 +109,7 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("study in", latest())
         self.app.change(preferred_states=["AZ"])
         self.assertEqual(latest(), "Got it.")
-        self.assertEqual(len(self.model.requests), 1)
+        self.assertFalse(self.model.requests)
 
     def test_no_duplicate_questions(self):
         self.app.change(interests="biology")

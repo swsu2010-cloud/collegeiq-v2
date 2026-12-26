@@ -5,6 +5,7 @@ from openai import OpenAIError
 from sqlalchemy.exc import SQLAlchemyError
 
 from database.connection import connect
+from observability.tracer import request
 from .agent import MajorDiscoveryAgent
 from .tools import details, search
 from .local import match
@@ -35,17 +36,18 @@ def main():
                 agent.close()
             return
         if args.local_match is not None:
-            result = match(args.local_match)
+            with request("major_discovery.local"):
+                result = match(args.local_match)
         elif args.match is not None:
             engine = connect()
             try:
-                result = search(engine, args.match)
+                with request("major_discovery.cli"):
+                    result = search(engine, args.match)
             finally:
                 engine.dispose()
-        elif args.compare:
-            result = [details(m) for m in args.compare]
         else:
-            result = details(args.details)
+            with request("major_discovery.catalog"):
+                result = [details(m) for m in args.compare] if args.compare else details(args.details)
         print(json.dumps(result, indent=2))
     except (KeyboardInterrupt, EOFError):
         print()

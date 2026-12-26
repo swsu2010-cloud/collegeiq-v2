@@ -5,6 +5,7 @@ from pathlib import Path
 from sqlalchemy import bindparam, text
 
 from agents.majors import MAJORS
+from observability.database import read_rows
 from .embeddings import MODEL
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "majors.json"
@@ -31,7 +32,7 @@ def pending(engine):
         FROM majors WHERE cip_code IN :codes
     """).bindparams(bindparam("codes", expanding=True))
     with engine.connect() as conn:
-        current = conn.execute(stmt, {"codes": list(profiles)}).mappings().all()
+        current = read_rows(conn, stmt, {"codes": list(profiles)})
     if {r["cip_code"]: r["name"] for r in current} != MAJORS:
         raise ValueError("Load the ten IPEDS majors before generating embeddings.")
     return [profiles[r["cip_code"]] for r in current
