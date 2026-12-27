@@ -6,6 +6,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from agents.conversation_orchestrator.agent import ConversationOrchestrator
+from agents.conversation_orchestrator.state import Decision, clean_card_title
 from agents.conversation_orchestrator.tools.delegation import SPECIALISTS
 from tests.test_college_agent import ScriptedModel
 from tests.test_college_tools import test_engine as fixture
@@ -42,7 +43,8 @@ class ConversationTests(unittest.TestCase):
         self.addCleanup(self.agent.close)
 
     def turn(self, route, question, **changes):
-        self.model.queue.append(dict(route=route, question=question, changes=changes))
+        field = "acknowledgement" if route == "collect" else "specialist_request"
+        self.model.queue.append(dict(route=route, changes=changes, **{field: question}))
         return self.agent.ask(question)
 
     def test_real_data_specialist_with_fake_model(self):
@@ -53,6 +55,19 @@ class ConversationTests(unittest.TestCase):
         self.assertFalse(self.agent.specialists)
         self.turn("collect", "What are your interests?")
         self.assertIsNone(self.model.requests[-1]["history"])
+
+    def test_optional_placeholders_are_absent_in_json_decisions(self):
+        for value in ("None", "  nOnE ", "NULL", "null", "", "   "):
+            with self.subTest(value=value):
+                decision = Decision.model_validate_json(json.dumps(dict(
+                    route="collect", acknowledgement=value, clarification=value, card_title=value,
+                    changes={"interests": "coding", "budget": 0})))
+                self.assertIsNone(decision.acknowledgement)
+                self.assertIsNone(decision.clarification)
+                self.assertIsNone(decision.card_title)
+                self.assertEqual(decision.changes.model_dump(exclude_unset=True), {"interests": "coding", "budget": 0})
+                for source in ("specialist", "direct"):
+                    self.assertIsNone(clean_card_title(value, source=source))
 
     def test_profile_updates_and_reset(self):
         with patch.dict(SPECIALISTS) as registry:
@@ -123,10 +138,10 @@ class ConversationTests(unittest.TestCase):
 
     def test_free_form_and_unrelated_prompts_use_model(self):
         self.agent.set_profile(dict(interests="biology", academic_preferences="labs", budget=40000))
-        self.model.queue.append(dict(route="collect", question="Which campus?"))
+        self.model.queue.append(dict(route="collect", clarification="Which campus?"))
         self.agent.ask("California", history=[("Hi", "Which campus?")])
         self.assertNotIn("residency", self.agent.profile)
-        self.model.queue.append(dict(route="collect", question="Got it.", changes={
+        self.model.queue.append(dict(route="collect", acknowledgement="Got it.", changes={
             "residency": "California", "preferred_states": ["Arizona"]}))
         self.agent.ask("I live in California but want to study in Arizona",
                        history=[("Hi", "Which state do you live in?")])

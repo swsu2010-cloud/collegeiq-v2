@@ -47,7 +47,7 @@ class FrontendTests(unittest.TestCase):
 
     def test_chat_and_rerun(self):
         prompt = "Would you prefer a software internship or a team coding project?"
-        self.model.queue.append(dict(route="majors", question="Explore coding", changes={"interests": "coding"},
+        self.model.queue.append(dict(route="majors", specialist_request="Explore coding", changes={"interests": "coding"},
                                      follow_up={"field": "academic_preferences", "text": prompt}))
         with patch("agents.major_discovery.tools.search", return_value=[
                 dict(cip_code="11.0701", name="Computer Science")]) as lookup:
@@ -84,7 +84,7 @@ class FrontendTests(unittest.TestCase):
             ask.assert_called_once()
 
     def test_trace_ends_before_streamlit_rerun(self):
-        self.model.queue.append(dict(route="majors", question="Explore coding", changes={"interests": "coding"}))
+        self.model.queue.append(dict(route="majors", specialist_request="Explore coding", changes={"interests": "coding"}))
         with patch.dict(os.environ, DEBUG_ENABLED="true", DEBUG_LEVEL="DETAILED"), \
              patch("observability.formatter.write") as write, \
              patch("agents.major_discovery.tools.search", return_value=[
@@ -139,7 +139,7 @@ class FrontendTests(unittest.TestCase):
             self.assertFalse(self.model.requests)
 
     def test_chips_and_question_share_one_turn(self):
-        self.model.queue.append(dict(route="majors", question="What could I study?",
+        self.model.queue.append(dict(route="majors", specialist_request="What could I study?",
                                      changes={"interests": "Robotics"}))
         with patch("agents.major_discovery.tools.search", return_value=[
                 dict(cip_code="14.1001", name="Electrical Engineering")]):
@@ -155,7 +155,7 @@ class FrontendTests(unittest.TestCase):
         from llm.simulated import SimulatedChat
         rows = [dict(cip_code="26.0101", name="Biology"), dict(cip_code="42.0101", name="Psychology")]
         with patch("agents.conversation_orchestrator.agent.create_model", return_value=SimulatedChat()), \
-             patch("agents.major_discovery.tools.search", return_value=rows):
+             patch("services.collegeiq.search", return_value=rows):
             self.app.text_input(key="message").set_value("I like Biology.")
             self.app.button(key="send").click().run()
         self.assertFalse(self.app.exception)
@@ -165,6 +165,27 @@ class FrontendTests(unittest.TestCase):
         self.assertIn("Majors for your interest in biology", headings[0])
         self.assertIn('data-deck="turn0_" data-count="2"', headings[0])
         self.assertIn("?", self.app.markdown[-1].value)
+
+    def test_follow_up_does_not_hide_coding_and_robotics_cards(self):
+        prompt = "Would you prefer hands-on projects, research or internships?"
+        self.model.queue.append(dict(route="collect", changes={"interests": "coding and robotics"},
+                                     acknowledgement="Thanks for sharing! " + prompt,
+                                     follow_up={"field": "academic_preferences", "text": prompt},
+                                     card_title="Majors for coding and robotics"))
+        codes = ["14.1001", "14.1901", "11.0701"]
+        with patch("services.collegeiq.search", return_value=[{"cip_code": c} for c in codes]) as lookup:
+            self.app.text_input(key="message").set_value("I like coding and robotics")
+            self.app.button(key="send").click().run()
+            self.assertFalse(self.app.exception)
+            self.assertEqual(sum(m.value.count(prompt) for m in self.app.markdown), 1)
+            for code in codes:
+                self.assertTrue(self.app.button(key="open_choice_turn0_" + code).label)
+            self.app.button(key="reply_Research").click().run()
+            self.app.button(key="send").click().run()
+            self.assertFalse(self.app.exception)
+            self.assertIn("yearly budget", self.app.markdown[-1].value)
+            lookup.assert_called_once()
+        self.assertEqual(len(self.model.requests), 1)
 
     def test_research_pick_advances_to_budget_without_a_new_deck(self):
         with patch("services.collegeiq.search", return_value=[dict(cip_code="27.0101", name="Mathematics")]):
@@ -406,6 +427,28 @@ class FrontendTests(unittest.TestCase):
         self.assertIn("Stanford", self.app.button(key="open_choice_turn0_0").label)
         self.app.button(key="heart_turn1_0").click().run()
         self.assertEqual(self.app.button(key="heart_turn0_0").label, "♥")
+
+    def test_unanswered_budget_choices_return_below_each_college_card(self):
+        from llm.simulated import SimulatedChat
+        service = self.app.session_state["service"]
+        service.change(interests="Coding and robotics", academic_preferences="Research")
+        service.turns = [("I like research", "Got it.")]
+        with patch("agents.conversation_orchestrator.agent.create_model", return_value=SimulatedChat()):
+            for index, question in enumerate(("Stanford admissions?", "Stanford tuition?"), 1):
+                self.app.text_input[0].set_value(question)
+                self.app.button(key="send").click().run()
+                self.assertFalse(self.app.exception)
+                self.assertEqual(service.cards[index].kind, "colleges")
+                self.assertIn("**What’s your yearly budget", self.app.markdown[-1].value)
+                self.assertEqual(sum("?**" in m.value for m in self.app.markdown), 1)
+                self.assertFalse(self.app.button(key="reply_$25,000").disabled)
+                self.assertFalse(any(b.key == "find_top" for b in self.app.button))
+            self.app.button(key="reply_$25,000").click().run()
+            self.app.button(key="send").click().run()
+            self.assertFalse(self.app.exception)
+            self.assertEqual(service.profile["budget"], 25000)
+            self.assertIn("live in", self.app.markdown[-1].value)
+            self.assertFalse(self.app.button(key="reply_California").disabled)
 
     def test_research_and_ranked_cards(self):
         from llm.simulated import SimulatedChat

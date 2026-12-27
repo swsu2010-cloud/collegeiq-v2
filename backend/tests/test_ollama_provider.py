@@ -43,7 +43,7 @@ class OllamaTests(unittest.TestCase):
         def respond(request, **kwargs):
             body = json.loads(request.content)
             self.assertIs(body["think"], False)
-            decision = dict(route="collect", question="Got it.", changes={"academic_preferences": None})
+            decision = dict(route="collect", acknowledgement="Got it.", changes={"academic_preferences": None})
             return httpx.Response(200, request=request, json={
                 "model": body["model"], "done": True,
                 "message": {"role": "assistant", "content": json.dumps(decision)}})
@@ -71,7 +71,7 @@ class OllamaTests(unittest.TestCase):
             message = {"role": "assistant", "thinking": "private test marker"}
             if body.get("format"):
                 self.assertIn("route", body["format"]["properties"])
-                message["content"] = json.dumps({"route": "data", "question": "Stanford admissions?"})
+                message["content"] = json.dumps({"route": "data", "specialist_request": "Stanford admissions?"})
             elif body["messages"][-1]["role"] == "user":
                 self.assertEqual(len(body["tools"]), 5)
                 message.update(content="", tool_calls=[{"function": {
@@ -110,7 +110,7 @@ class OllamaTests(unittest.TestCase):
             message = {"role": "assistant", "content": "Your college options"}
             if body.get("format"):
                 # The router may reword the request and omit its comparison terms.
-                message["content"] = json.dumps(dict(route=route, question="College options"))
+                message["content"] = json.dumps(dict(route=route, specialist_request="College options"))
             elif body.get("tools") and body["messages"][-1]["role"] == "user":
                 tool = body["tools"][0]["function"]["name"]
                 args = (dict(question="Programs", major="Computer Science")

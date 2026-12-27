@@ -14,31 +14,37 @@ def _calls(message):
     return [{"name": c["name"], "args": c["args"]} for c in getattr(message, "tool_calls", [])]
 
 
+def _payload(value):
+    """Keep JSON objects searchable and malformed output intact."""
+    if isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+        try:
+            return json.loads(value)
+        except (ValueError, RecursionError):
+            pass
+    return value
+
+
 def _message(message, *, routing=False):
     role = message.type
-    if role == "tool" and message.status == "error":
-        return {"role": role, "name": message.name, "status": "error"}
     key = {"human": "student", "system": "system", "tool": "result"}.get(role, "answer")
     content = {"role": role, key: message.text}
-    if role == "human" and routing:
-        # The orchestrator constructs this envelope itself. Redact each nested field.
-        try:
-            content[key] = json.loads(message.text)
-        except ValueError:
-            content[key] = "[redacted]"
+    if role in {"ai", "tool"} or (role == "human" and routing):
+        content[key] = _payload(message.text)
     elif role == "human":
         # The recommendation agent receives the profile appended to the question.
         text, marker, data = message.text.rpartition("\nUse this current profile, replacing any previous one: ")
         if marker:
-            content[key] = text
-            try:
-                content["profile"] = json.loads(data)
-            except ValueError:
-                content["profile"] = "[redacted]"
+            profile = _payload(data)
+            if isinstance(profile, dict):
+                content["profile"] = profile
+                content[key] = text
     if calls := _calls(message):
         content["tool_calls"] = calls
+    if invalid := getattr(message, "invalid_tool_calls", None):
+        content["invalid_tool_calls"] = invalid
     if role == "tool":
         content["name"] = message.name
+        content["status"] = message.status
     return content
 
 
@@ -118,14 +124,12 @@ class TraceCallbacks(BaseCallbackHandler):
 
     def on_tool_start(self, serialized, input_str, *, run_id, inputs=None, **kwargs):
         if trace := current():
-            trace.start(run_id, "tools", serialized["name"], arguments=inputs)
+            trace.start(run_id, "tools", serialized["name"], arguments=inputs if inputs is not None else input_str)
 
     def on_tool_end(self, output, *, run_id, **kwargs):
         if trace := current():
-            if getattr(output, "status", None) == "error":
-                trace.finish(run_id, status="error")
-            else:
-                trace.finish(run_id, result=getattr(output, "text", output))
+            trace.finish(run_id, status=getattr(output, "status", "success"),
+                         result=_payload(getattr(output, "text", output)))
 
     def on_tool_error(self, error, *, run_id, **kwargs):
         if trace := current():

@@ -34,16 +34,21 @@ def _append(filename, line):
     _files[path].handle(logging.LogRecord("collegeiq", logging.INFO, "", 0, line, (), None))
 
 
+def _json(value):
+    # PostgreSQL rows can include timestamps and Decimal values.
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
 def write(record, persist):
     fields = record["details"]
-    details = json.dumps(fields, ensure_ascii=False)
+    details = _json(fields)
     if len(details) > 450:
         indent = "  " * (record["depth"] + 1)
-        details = "\n".join(f"{indent}{k} = {json.dumps(v, ensure_ascii=False)}"
+        details = "\n".join(f"{indent}{k} = {_json(v)}"
                             for k, v in fields.items() if k not in {"messages", "rows", "passages"})
         for key in ("messages", "rows", "passages"):
             for index, item in enumerate(fields.get(key, [])):
-                details += f"\n{indent}{key}[{index}] = {json.dumps(item, ensure_ascii=False)}"
+                details += f"\n{indent}{key}[{index}] = {_json(item)}"
         details = "\n" + details
     line = (f'{record["timestamp"]} [{record["request_id"]}:{record["step"]:02}] '
             f'{"  " * record["depth"]}{record["event"]} {record["name"]} '
@@ -52,6 +57,6 @@ def write(record, persist):
         print(line, file=sys.stderr)
         if persist:
             _append("collegeiq.log", line)
-            _append("traces.jsonl", json.dumps(record, ensure_ascii=False))
+            _append("traces.jsonl", _json(record))
             if is_error(record["event"]):
                 _append("errors.log", line)

@@ -20,10 +20,12 @@ class SimulatedChatTests(unittest.TestCase):
         self.local.assert_not_called()
 
     def test_guided_chat_and_real_tool_dispatch(self):
-        with patch("agents.major_discovery.tools.search", return_value=[
+        with patch("services.collegeiq.search", return_value=[
                 dict(name="Computer Science", cip_code="11.0701")]) as lookup:
             self.app.ask("I like coding and robotics")
             lookup.assert_called_once()
+        self.assertFalse(self.app.chat.specialists)
+        self.assertEqual(self.app.cards[0].kind, "majors")
         self.assertEqual(self.app.matches, ["11.0701"])
         self.assertIn("building projects", self.app.transcript[-1][1])
         for message in ["I like hands-on projects", "$40k", "I live in California", "CA and Arizona"]:
@@ -38,6 +40,35 @@ class SimulatedChatTests(unittest.TestCase):
             rank.assert_called_once()
         self.assertEqual(self.app.results, result)
         self.assertIn("Stanford", self.app.turns[-1][1])
+
+    def test_explicit_major_request_uses_specialist(self):
+        with patch("agents.major_discovery.tools.search", return_value=[
+                dict(name="Computer Science", cip_code="11.0701")]) as search:
+            self.app.ask("What majors suit my interest in robotics?")
+        search.assert_called_once()
+        self.assertEqual(set(self.app.chat.specialists), {"majors"})
+        self.assertEqual(self.app.cards[0].items, ["11.0701"])
+
+    def test_ambiguous_cost_resolves_after_clarification(self):
+        self.app.change(interests="coding", academic_preferences="Research")
+        self.app.ask("How much does it cost?")
+        self.assertEqual(self.app.transcript[-1][1], "Which college do you mean?")
+        self.assertFalse(self.app.cards)
+        self.assertFalse(self.app.chat.specialists)
+        self.app.ask("Stanford")
+        self.assertIsNone(self.app.chat.clarification)
+        self.assertEqual(self.app.cards[1].items[0]["college"], "Stanford")
+        self.assertIn("yearly budget", self.app.transcript[-1][1])
+        self.app.ask("How much does it cost?")
+        self.assertEqual(self.app.cards[2].items[0]["college"], "Stanford")
+        self.assertIn("yearly budget", self.app.transcript[-1][1])
+
+    def test_skip_with_a_side_question_still_answers_and_leaves_interests_open(self):
+        self.app.ask("Skip this for now. What is Stanford's acceptance rate?")
+        self.assertEqual(self.app.cards[0].kind, "colleges")
+        self.assertIn("10.25%", self.app.turns[-1][1])
+        self.assertIn("subjects or activities", self.app.transcript[-1][1])
+        self.assertEqual(self.app.profile, {})
 
     def test_data_and_major_questions_do_not_fill_profile(self):
         for question, expected in [

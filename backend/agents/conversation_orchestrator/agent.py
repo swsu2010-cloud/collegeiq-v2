@@ -67,6 +67,10 @@ class ConversationOrchestrator:
         return self.graph.get_state(self.config).values.get("follow_up")
 
     @property
+    def clarification(self):
+        return self.graph.get_state(self.config).values.get("clarification")
+
+    @property
     def card_title(self):
         return self.graph.get_state(self.config).values.get("card_title")
 

@@ -6,7 +6,7 @@ specialist conversations, and close() when the session ends. No student table is
 required. The configured chat provider receives conversation content.
 
 The StateGraph routes one turn, validates partial changes, checks for missing
-interests before ranking, then asks a follow-up or delegates to one specialist.
+profile fields before ranking, then asks a follow-up or delegates to one specialist.
 The router receives the last four turns and the accumulated profile. Omitted
 fields stay unchanged. To remove a budget use null, and to clear preferred states
 use an empty list. The recommendation tool receives the current profile through
@@ -37,7 +37,25 @@ forced routing tool and may incur charges. Specialist tools need
 the Supabase reader connection and semantic searches require local Ollama.
 Use /reset or /quit. For offline tests supply a scripted model and fixture engine.
 
-## Profile follow-ups in Streamlit
+## Routing and profile follow-ups in Streamlit
+
+The router returns a structured `Decision`. A specialist receives a self-contained
+`specialist_request`. The `collect` route can return a short `acknowledgement`.
+When an ambiguity blocks the request, `clarification` takes priority and the app
+skips delegation, matching and profile prompts for that turn.
+
+For optional decision text, blank strings and the strings `"None"` and `"null"`
+count as absent, regardless of case. The same rule applies to card headings.
+If a specialist route has a usable request, malformed clarification wording
+is discarded. A missing specialist request still requires clarification.
+Profile changes use their own validators. Only explicit JSON null or an empty
+list of preferred states can clear a saved preference.
+
+“I like coding and robotics” is a preference statement. When interests change on
+`collect`, the service runs a direct semantic search and displays eligible majors.
+“Which majors fit robotics?” requests exploration and goes to Major Discovery.
+An acknowledgement that accidentally includes a question falls back to “Got it.”
+The student's cards remain eligible and the profile question appears once.
 
 The existing routing call can return a short follow_up with a field and text.
 Python validates proposed changes and selects the first missing field in this
@@ -47,8 +65,12 @@ absent suggestions fall back to local questions. Interest chips alone use the
 local path. There is no separate generation call for follow-ups.
 
 The transcript keeps the displayed question in recent history so a brief answer
-has context. Profile edits discard stale wording. A completed profile, an existing
-clarification, or a previously asked field suppresses the extra question.
+has context. Profile edits discard stale wording. A side question gets its own
+answer or cards, followed by the first preference still missing. Asking about
+Stanford while the budget is pending brings back the budget question. Standalone
+replies such as “skip” or “I'm not sure” leave the preference open. A clarification
+takes priority for one turn. The app stops adding prompts once all five fields
+are filled or the conversation limit is reached.
 
 When answering the displayed profile question, an academic choice such as
 “Research”, a budget such as `$40,000` or `40k`, one home state, or a list of

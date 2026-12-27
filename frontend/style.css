@@ -123,7 +123,7 @@ p.intro-text {color:var(--muted);font-size:1.12rem;margin:12px 0 0;line-height:1
     margin-bottom:0!important;display:flow-root;height:auto!important;flex:none!important;
 }
 .st-key-transcript [class*="st-key-bubble_"] p {margin:0;line-height:1.45;font-size:1.07rem;overflow-wrap:anywhere}
-.st-key-transcript [class*="st-key-bubble_"] strong {font:500 clamp(1.28rem,1.77vw,1.8rem)/1.25 var(--serif);letter-spacing:-.022em}
+.st-key-transcript [class*="st-key-bubble_"] strong {font:inherit;font-weight:700}
 .st-key-quick_replies {flex-wrap:wrap;gap:10px}
 .st-key-conversation [data-testid=stButtonGroup] button[data-variant=pills],
 .st-key-quick_replies button[kind] {

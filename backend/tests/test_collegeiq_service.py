@@ -31,7 +31,7 @@ class ServiceTests(unittest.TestCase):
         with patch("services.collegeiq.search", return_value=self.rows):
             self.app.choose(["Coding"])
             self.assertIsNone(self.app.chat)
-            self.model.queue.append(dict(route="collect", question="Where?", changes={"budget": 30000}))
+            self.model.queue.append(dict(route="collect", clarification="Where?", changes={"budget": 30000}))
             self.app.ask("My budget is 30000")
             self.assertEqual(self.model.requests[0]["history"][0][0], "I enjoy Coding.")
             self.app.change(budget=40000)
@@ -40,8 +40,31 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(self.app.chat.profile["budget"], 40000)
             self.assertEqual(len(self.model.requests), 1)
 
+    def test_clarification_overrides_delegation_and_profile_follow_up(self):
+        self.model.queue.append(dict(route="majors", specialist_request="Find majors",
+                                     changes={"interests": "coding"}, clarification="Which subject do you mean?",
+                                     follow_up={"field": "academic_preferences", "text": "Projects or research?"}))
+        with patch("services.collegeiq.search") as lookup:
+            self.app.ask("I like coding, compare those subjects")
+        lookup.assert_not_called()
+        self.assertFalse(self.app.chat.specialists)
+        self.assertEqual(self.app.profile, {"interests": "coding"})
+        self.assertIsNone(self.app.suggestion)
+        self.assertEqual(self.app.transcript[-1][1], "Which subject do you mean?")
+        self.assertFalse(self.app.cards)
+
+    def test_empty_interest_results_never_create_a_card(self):
+        self.model.queue.append(dict(route="collect", changes={"interests": "coding"},
+                                     acknowledgement="Got it. What do you like?", card_title="Majors in computing"))
+        with patch("services.collegeiq.search", return_value=[]):
+            self.app.ask("I like coding")
+            self.app.choose(["Robotics"])
+        self.assertFalse(self.app.cards)
+        self.assertIn("building projects", self.app.transcript[0][1])
+        self.assertIn("couldn't find", self.app.transcript[1][1])
+
     def test_typed_turn_preserves_structured_matches_without_second_search(self):
-        self.model.queue.append(dict(route="majors", question="Explore coding", changes={"interests": "coding"},
+        self.model.queue.append(dict(route="majors", specialist_request="Explore coding", changes={"interests": "coding"},
                                      card_title="Where coding could take you"))
         with patch("agents.major_discovery.tools.search", return_value=self.rows) as lookup, \
              patch("services.collegeiq.search") as fallback:
@@ -55,8 +78,8 @@ class ServiceTests(unittest.TestCase):
 
     def test_bad_title_does_not_lose_profile_or_reuse_previous_title(self):
         self.model.queue.extend([
-            dict(route="majors", question="Coding", card_title="Study software development"),
-            dict(route="collect", question="Got it.", changes={"interests": "biology"},
+            dict(route="majors", specialist_request="Coding", card_title="Study software development"),
+            dict(route="collect", acknowledgement="Got it.", changes={"interests": "biology"},
                  card_title="<b>Injected</b>"),
         ])
         with patch("agents.major_discovery.tools.search", return_value=self.rows), \
@@ -111,18 +134,19 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(latest(), "Got it.")
         self.assertFalse(self.model.requests)
 
-    def test_no_duplicate_questions(self):
+    def test_one_question_per_reply_even_when_an_earlier_turn_asked_the_same_thing(self):
         self.app.change(interests="biology")
         self.app.turns.append(("Hello", "What do you like about biology?"))
         self.assertEqual(self.app.transcript, self.app.turns)
         self.app.turns.append(("Labs", "That helps."))
         self.app.turns = self.app.transcript
         self.app.turns.append(("Tell me more", "Some students like fieldwork."))
-        self.assertEqual(self.app.transcript, self.app.turns)
+        self.assertEqual(self.app.transcript[-1][1].count("How would you like to learn in college?"), 1)
+        self.assertEqual(self.app.transcript[:-1], self.app.turns[:-1])
 
     def test_personalized_wording_reaches_history_without_extra_calls(self):
         question = "Would you like to study biology in a lab or in the field?"
-        self.model.queue.append(dict(route="collect", question="Biology sounds interesting.",
+        self.model.queue.append(dict(route="collect", acknowledgement="Biology sounds interesting.",
                                      changes={"interests": "biology"},
                                      follow_up={"field": "academic_preferences", "text": question}))
         with patch("services.collegeiq.search", return_value=self.rows):
@@ -131,7 +155,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.app.transcript[-1][1].count("?"), 1)
         self.assertEqual(len(self.model.requests), 1)
 
-        self.model.queue.append(dict(route="collect", question="Fieldwork sounds good.",
+        self.model.queue.append(dict(route="collect", acknowledgement="Fieldwork sounds good.",
                                      changes={"academic_preferences": "fieldwork", "budget": 0},
                                      follow_up={"field": "residency", "text": "Which state is home for you?"}))
         self.app.ask("Fieldwork, and I need tuition to be zero")
@@ -152,7 +176,7 @@ class ServiceTests(unittest.TestCase):
             with self.subTest(candidate=candidate):
                 app = CollegeIQ()
                 app.engine = self.app.engine
-                self.model.queue.append(dict(route="collect", question="Great.",
+                self.model.queue.append(dict(route="collect", acknowledgement="Great.",
                                              changes={"interests": "coding"}, follow_up=candidate))
                 with patch("services.collegeiq.search", return_value=self.rows):
                     app.ask("I like coding")
@@ -160,15 +184,37 @@ class ServiceTests(unittest.TestCase):
                 self.assertIn("building projects", app.transcript[-1][1])
                 app.chat.close()
 
-    def test_same_field_is_not_repeated_in_different_words(self):
+    def test_skip_and_uncertainty_keep_the_same_field_pending(self):
         with patch("services.collegeiq.search", return_value=self.rows):
             self.app.choose(["Coding"])
-        self.assertIn("building projects", self.app.transcript[-1][1])
-        self.model.queue.append(dict(route="collect", question="We can come back to that.",
-                                     follow_up={"field": "academic_preferences",
-                                                "text": "Would you like an internship?"}))
-        self.app.ask("I am not sure yet")
-        self.assertEqual(self.app.transcript[-1][1], "We can come back to that.")
+        for message in ("skip", "I am not sure yet", "Can I skip this question?", "I'd rather not say"):
+            self.app.ask(message)
+            self.assertEqual(self.app.profile, {"interests": "Coding"})
+            self.assertIn("building projects", self.app.transcript[-1][1])
+            self.assertEqual(self.app.transcript[-1][1].count("?"), 1)
+        self.app.ask("Research")
+        self.app.ask("Skip for now")
+        self.assertNotIn("budget", self.app.profile)
+        self.assertIn("yearly budget", self.app.transcript[-1][1])
+        self.app.ask("$0")
+        self.assertEqual(self.app.profile["budget"], 0)
+        self.assertIn("live in", self.app.transcript[-1][1])
+        self.assertFalse(self.model.requests)
+
+    def test_side_question_and_preference_can_share_a_turn(self):
+        self.app.change(interests="coding", academic_preferences="Research")
+        self.app.turns = [("Research", "Got it.")]
+        self.model.queue.append(dict(route="majors", specialist_request="Explore coding",
+                                     changes={"budget": 25000},
+                                     follow_up={"field": "residency", "text": "Which state is home?"}))
+        with patch("agents.major_discovery.tools.search", return_value=self.rows):
+            self.app.ask("My budget is $25k. What majors fit coding?")
+        self.assertEqual(self.app.profile["budget"], 25000)
+        self.assertEqual(self.app.cards[1].kind, "majors")
+        self.assertEqual(self.app.transcript[-1][1], "Try Computer Science. **Which state is home?**")
+        self.app.ask("CA")
+        self.assertEqual(self.app.profile["residency"], "CA")
+        self.assertEqual(len(self.model.requests), 1)
 
     def test_incomplete_profile_skips_retrieval(self):
         self.app.change(interests="Coding")

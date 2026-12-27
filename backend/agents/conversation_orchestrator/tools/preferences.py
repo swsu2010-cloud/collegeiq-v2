@@ -17,6 +17,19 @@ CLARIFICATIONS = {
 
 _BUDGET = re.compile(r"\$?\s*(-?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+))\s*([kK]?)")
 _STATE_SEPARATOR = re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*", re.I)
+_NON_ANSWER = re.compile(
+    r"(?:please |can (?:i|we) |let's )?skip(?: (?:it|this|that|this question))?(?: for now| please)?"
+    r"|pass|maybe later|not (?:now|yet)|no preference|undecided|unsure"
+    r"|(?:(?:i'm|i am) )?not sure(?: yet)?|(?:i )?(?:don't|do not) know(?: yet)?"
+    r"|i (?:don't|do not) want to (?:say|answer|share)"
+    r"|(?:(?:i|i'd|i would) )?(?:prefer|rather) not(?: to)? (?:say|answer|share)"
+)
+
+
+def is_non_answer(text):
+    """Match standalone replies only. Mixed questions still need routing."""
+    normalized = " ".join(text.casefold().replace("’", "'").split()).rstrip(".!?")
+    return bool(_NON_ANSWER.fullmatch(normalized))
 
 
 def next_profile_field(profile):
@@ -71,6 +84,8 @@ def profile_pick(state):
 def update(current, changes):
     result = dict(current)
     for key, value in changes.model_dump(exclude_unset=True).items():
+        if key in {"interests", "academic_preferences"} and value and is_non_answer(value):
+            continue
         if value is None or value == []:
             result.pop(key, None)
         else:

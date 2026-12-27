@@ -1,6 +1,8 @@
 """Offline regression coverage for the trace boundary, including LangChain callbacks."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
+from datetime import date
+from decimal import Decimal
 from io import StringIO
 import json
 import os
@@ -84,7 +86,8 @@ class TraceTests(TestCase):
             self.app.ask("What are Stanford CS degree requirements?")
         embed.assert_called_once()
         self.assertEqual(self.events("embeddings.end")[0]["details"]["preview"], [1.0]*5)
-        self.assertNotIn("0.123456789", json.dumps(self.records))
+        query = next(r["details"] for r in self.events("database.start") if "vec" in r["details"]["params"])
+        self.assertEqual(json.loads(query["params"]["vec"]), vector)
         self.assertIn("Test evidence", str(self.events("simulated.start")[-1]))
         self.assertEqual(self.events("rag.retrieval")[0]["details"]["count"], 1)
         augmentation, = self.events("rag.augmentation")
@@ -106,7 +109,7 @@ class TraceTests(TestCase):
             self.app.shortlist()
             with patch.dict(os.environ, DEBUG_LEVEL="FULL"):
                 self.app.ask("Show my top 3")
-        self.assertNotIn("53789", json.dumps(self.records))
+        self.assertIn("53789", json.dumps(self.records))
         first, cached, chat = [s["details"] for s in self.events("request.summary")[-3:]]
         self.assertEqual((first["simulated"], first["tools"], first["database"]), (0, 3, 3))
         self.assertEqual((cached["cache_hits"], cached["database"]), (1, 0))
@@ -140,13 +143,14 @@ class TraceTests(TestCase):
         self.app.ask("Stanford admissions?")
         self.assertIn("10.25%", self.app.turns[-1][1])
 
-    def test_model_metadata_and_redaction(self):
+    def test_model_metadata_and_complete_trace_payloads(self):
         handler = TraceCallbacks()
+        prompt = "Use the data " * 70
         for level in ("DETAILED", "FULL"):
             run_id = uuid4()
             with patch.dict(os.environ, DEBUG_LEVEL=level), request("test"):
                 handler.on_chat_model_start({}, [[
-                    SystemMessage(content="Use the data"),
+                    SystemMessage(content=prompt),
                     HumanMessage(content='coding\nUse this current profile, replacing any previous one: '
                                          '{"budget":53789,"residency":"NV"}')
                 ]], run_id=run_id, invocation_params={"model": "requested", "api_key": "no-print"})
@@ -156,15 +160,36 @@ class TraceTests(TestCase):
                                 response_metadata={"model_name": "returned"})
                 handler.on_llm_end(LLMResult(generations=[[ChatGeneration(message=msg)]],
                                              llm_output={"token_usage": {"cost": 0.01}}), run_id=run_id)
-                event("tools.end", "example", result={"authorization": "no-print", "password": "no-print",
-                      "note": "postgresql://user:pwd@db.host example@school.edu (408) 555-0123 $42,000"})
-        logged = json.dumps(self.records)
-        for secret in ("no-print", "53789", "hidden reasoning", "private reasoning", "sk-or-test",
-                       "user:pwd", "example@school", "555-0123", "42,000"):
-            self.assertNotIn(secret, logged)
-        self.assertIn("returned", logged)
+                result = dict(student_name="Test Student", values=list(range(15)),
+                              note="example@school.edu (408) 555-0123 $42,000",
+                              source_url="https://example.org/path?q=abc#section")
+                event("tools.end", "example", result=result)
+            messages = self.events("llm.start")[-1]["details"]["messages"]
+            self.assertEqual(messages[0]["system"], prompt)
+            self.assertEqual(messages[1]["profile"], {"budget": 53789, "residency": "NV"})
+            self.assertEqual(self.events("tools.end")[-1]["details"]["result"], result)
+            output = self.events("llm.end")[-1]["details"]
+            self.assertEqual(output["response"]["answer"], msg.text)
+            self.assertEqual(output["actual_model"], "returned")
+        self.assertNotIn("no-print", json.dumps(self.records))
+        self.assertNotIn("private reasoning", json.dumps(self.records))
         summary = self.events("request.summary")[0]["details"]
         self.assertEqual((summary["input_tokens"], summary["output_tokens"], summary["cost_usd"]), (21, 4, .01))
+
+    def test_malformed_messages_preserve_original_text(self):
+        cb = TraceCallbacks()
+        with request("test"):
+            for text, tools in [('{"message":', [{"name": "Decision"}]),
+                                ("Ask\nUse this current profile, replacing any previous one: {", [])]:
+                cb.on_chat_model_start({}, [[HumanMessage(content=text)]], run_id=uuid4(),
+                                       invocation_params={"tools": tools})
+                self.assertEqual(self.events("llm.start")[-1]["details"]["messages"][0]["student"], text)
+
+    def test_summary_keeps_error_metadata_only(self):
+        with patch.dict(os.environ, DEBUG_LEVEL="SUMMARY"), request("test"):
+            event("graph.validation_error", "Decision", field="clarification",
+                  input="Bad wording", message="Use one plain-text question.")
+        self.assertEqual(self.events("graph.validation_error")[0]["details"], {"field": "clarification"})
 
     def test_safe_failure_and_missing_usage(self):
         with self.assertRaises(ValueError), request("broken"):
@@ -196,22 +221,27 @@ class TraceTests(TestCase):
 
 
 class LogFilesTest(TestCase):
-    def test_files_are_private_and_sanitized(self):
+    def test_private_files_and_console_preserve_original_values(self):
         with TemporaryDirectory() as tmp, patch.object(formatter, "LOG_DIR", Path(tmp)), \
              patch.dict(os.environ, DEBUG_ENABLED="true", DEBUG_LOG_TO_FILE="true", DEBUG_LEVEL="FULL"), \
              patch.object(formatter, "_files", {}), redirect_stderr(StringIO()) as stream:
             try:
                 with self.assertRaises(ValueError), request("test"):
-                    event("frontend.input", "submit", message="test@college.edu")
+                    event("frontend.input", "submit", message="test@college.edu", budget=12345)
+                    event("database.end", "example", rows=[dict(amount=Decimal("123.50"), date=date(2026, 1, 1))])
+                    event("graph.validation_error", "Decision", field="clarification", input="unusable wording")
                     raise ValueError("sensitive error detail")
                 for file in ("collegeiq.log", "traces.jsonl", "errors.log"):
                     path = Path(tmp) / file
                     self.assertEqual(path.stat().st_mode & 0o077, 0)
                     self.assertNotIn("sensitive error detail", path.read_text())
-                    self.assertNotIn("test@college.edu", path.read_text())
+                    self.assertIn("unusable wording", path.read_text())
                 lines = (Path(tmp) / "traces.jsonl").read_text().splitlines()
                 self.assertEqual(json.loads(lines[-1])["event"], "request.summary")
-                self.assertIn("[redacted]", stream.getvalue())
+                self.assertEqual(json.loads(lines[1])["details"], dict(message="test@college.edu", budget=12345))
+                self.assertEqual(json.loads(lines[2])["details"]["rows"], [dict(amount="123.50", date="2026-01-01")])
+                self.assertIn("test@college.edu", stream.getvalue())
+                self.assertIn("test@college.edu", (Path(tmp) / "collegeiq.log").read_text())
             finally:
                 for handler in formatter._files.values():
                     handler.close()

@@ -11,7 +11,6 @@ from database.connection import setting
 from llm.diagnostics import error_details
 from . import formatter
 from .metrics import Metrics
-from .redaction import clean
 
 _current = ContextVar("collegeiq_trace", default=None)
 _depth = ContextVar("collegeiq_depth", default=0)
@@ -45,7 +44,9 @@ class Trace:
             category = "llm"
         if category not in self.enabled and category not in {"request", "frontend", "service"}:
             return
-        if self.level == "SUMMARY" and category != "request" and not formatter.is_error(event):
+        if self.level == "SUMMARY" and event == "graph.validation_error":
+            details = {k: details[k] for k in ("field", "error_type", "reason", "provider") if k in details}
+        elif self.level == "SUMMARY" and category != "request" and not formatter.is_error(event):
             if event not in {"agents.start", "tools.start", "graph.route", "database.start",
                              "llm.start", "simulated.start", "embeddings.start", "rag.retrieval",
                              "rag.augmentation", "rag.matches", "scoring.ranking"}:
@@ -59,7 +60,7 @@ class Trace:
                 formatter.write(dict(
                     timestamp=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
                     request_id=self.request_id, session_id=self.session, step=self.step,
-                    depth=_depth.get(), event=event, name=clean(name), details=clean(details, self.full),
+                    depth=_depth.get(), event=event, name=name, details=details,
                 ), self.persist)
         except Exception:
             # Diagnostics must never change the response or leak an exception payload.

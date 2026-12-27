@@ -46,7 +46,7 @@ def decide(context):
     field = next_profile_field(profile)
     changes = {}
 
-    def route(name, reply=None):
+    def route(name, reply=None, *, clarification=None):
         title = None
         if name == "majors" or (name == "collect" and changes.get("interests")):
             topics = matches(changes.get("interests") or message, DISCIPLINES)
@@ -61,7 +61,9 @@ def decide(context):
             title = "A closer look at your program"
         elif name == "recommend":
             title = "College matches for your goals"
-        return call("Decision", route=name, question=reply or message, changes=changes, card_title=title)
+        return call("Decision", route=name, changes=changes, card_title=title,
+                    specialist_request=message if name != "collect" else None,
+                    acknowledgement=reply, clarification=clarification)
 
     picks = re.match(r"I enjoy ([^.]+)\. (.+)", message, re.S)
     if picks:
@@ -74,10 +76,25 @@ def decide(context):
         return route("collect", "Hi! Let’s find some majors and colleges that fit you.")
     if re.search(r"\b(top (3|three)|recommend|matches|rank colleges)\b", text):
         return route("recommend")
+    history = context.get("history") or []
+    if history and history[-1][1] == "Which college do you mean?" and normalize(message) in SCHOOLS:
+        message = "Tuition for " + message
+        return route("data")
+    if not matches(text, SCHOOLS) and re.search(
+            r"\b(how much does it cost|what(?:'s| is) (?:its|the) tuition)\b", text):
+        for earlier, _ in reversed(history):
+            schools = set(matches(earlier, SCHOOLS))
+            if schools:
+                if len(schools) == 1:
+                    message = "Tuition for " + next(name for name, uid in SCHOOLS.items() if uid in schools)
+                    return route("data")
+                break
+        return route("collect", clarification="Which college do you mean?")
     if re.search(ADMISSIONS, text) or (re.search(TUITION, text) and
             ("?" in text or matches(text, SCHOOLS) or not re.search(r"\d", text))):
         return route("data")
-    if matches(text, DISCIPLINES) and matches(text, SCHOOLS):
+    if matches(text, SCHOOLS) and (matches(text, DISCIPLINES) or re.search(
+            r"\b(courses?|research|requirements)\b", text)):
         return route("research")
     if matches(text, SCHOOLS) and re.match(r"(tell me about|compare|show me|where is)\b", text):
         return route("data")
@@ -93,7 +110,7 @@ def decide(context):
     elif text.startswith("i'd like to study in "):
         codes = states_in(message[len("I'd like to study in "):])
         if not codes:
-            return route("collect", "Which states would you like to study in?")
+            return route("collect", clarification="Which states would you like to study in?")
         changes["preferred_states"] = codes
         reply = "I’ll prioritize colleges in " + ", ".join(codes) + "."
     elif money and (field == "budget" or "$" in text or "budget" in text):
@@ -103,7 +120,7 @@ def decide(context):
     elif field in ("residency", "preferred_states") or "live in" in text:
         codes = states_in(message)
         if not codes:
-            return route("collect", "Which state should I use? You can enter a name or a two-letter code.")
+            return route("collect", clarification="Which state should I use?")
         if field == "residency" or "live in" in text:
             changes["residency"] = codes[0]
             reply = f"I’ll use {codes[0]} as your home state."
@@ -112,12 +129,12 @@ def decide(context):
             reply = "I’ll prioritize colleges in " + ", ".join(codes) + "."
     elif field == "interests" or (field is None and re.match(r"i (love|enjoy|like) ", text)):
         changes["interests"] = re.sub(r"^i (love|enjoy|like) ", "", message, flags=re.I).strip(" .")
-        return route("majors")
+        reply = "Thanks for sharing your interests."
     elif field == "academic_preferences":
         changes["academic_preferences"] = message
         reply = "I’ll look for programs that fit how you want to learn."
     elif field == "budget":
-        return route("collect", "What annual tuition budget should I use? Try a number like $40,000.")
+        return route("collect", clarification="What annual tuition budget should I use?")
     else:
         return route("collect", "Try asking for your top three colleges or a specific college’s tuition.")
 

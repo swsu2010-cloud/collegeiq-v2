@@ -78,7 +78,7 @@ class OpenRouterCards(unittest.TestCase):
             "choices": [{"index": 0, "message": message, "finish_reason": reason}]})
 
     def turn(self, question, route, lookup, reply):
-        self.queue.extend([tool("Decision", route=route, question="Explore options",
+        self.queue.extend([tool("Decision", route=route, specialist_request="Explore options",
                                 card_title="A heading from the router"), lookup, answer(reply)])
         start = len(self.bodies)
         self.app.ask(question)
@@ -166,18 +166,94 @@ class OpenRouterCards(unittest.TestCase):
         self.assertFalse(self.bodies)
         self.assertFalse(self.app.chat.specialists)
 
-    def test_invalid_router_state_is_private_and_can_be_corrected(self):
+    def test_stanford_card_resumes_unanswered_budget_with_no_extra_calls(self):
+        self.app.change(interests="coding and robotics", academic_preferences=None,
+                        budget=None, residency=None, preferred_states=[])
+        self.app.turns = [("I like coding and robotics", "Thanks for sharing.")]
+        self.queue.extend([
+            tool("Decision", route="collect", changes={"academic_preferences": "Research"},
+                 acknowledgement="Thanks for sharing.", follow_up={
+                     "field": "budget", "text": "What is your target annual tuition and fees in dollars?"}),
+            tool("Decision", route="data", specialist_request="What is Stanford's acceptance rate?",
+                 acknowledgement="None", clarification="None", card_title="None", changes={}, follow_up=None),
+            tool("get_admission_stats", colleges=["Stanford University"], year=2023),
+            answer(json.dumps(dict(answer="Stanford admissions. https://example.org/?year=2023",
+                                   card_title="A look at Stanford admissions"))),
+        ])
+        self.app.ask("Alright, I like to do research")
+        self.app.ask("what is the acceptance rate at standford?")
+        self.assertEqual(self.app.cards[2].kind, "colleges")
+        self.assertIn("target annual tuition", self.app.transcript[1][1])
+        self.assertTrue(self.app.transcript[2][1].endswith("**What’s your yearly budget for tuition and fees?**"))
+        self.app.ask("$25,000")
+        self.assertEqual(self.app.profile["budget"], 25000)
+        self.assertIn("live in", self.app.transcript[-1][1])
+        self.assertEqual(len(self.bodies), 4)
+        events = [c.args[0] for c in self.sink.call_args_list if c.args[0]["event"] == "service.follow_up"]
+        self.assertEqual([(r["name"], r["details"]["field"], r["details"]["source"]) for r in events],
+                         [("displayed", "budget", "router"), ("displayed", "budget", "template"),
+                          ("displayed", "residency", "template")])
+
+    def test_placeholder_decision_still_returns_recommendation_cards(self):
+        decision = dict(route="recommend", specialist_request="Rank my top three colleges.",
+                        acknowledgement="None", clarification="None", changes={}, follow_up=None,
+                        card_title="None")
+        self.queue.extend([tool("Decision", **decision), tool("recommend_colleges", profile=self.app.profile),
+                           answer(json.dumps(dict(answer="Here are your matches.", card_title="null")))])
+        with patch("agents.college_recommendation.tools.recommend", return_value=self.recommendations) as rank:
+            self.app.ask("What are my top 3 colleges?")
+        rank.assert_called_once()
+        self.assertEqual(len(self.bodies), 3)
+        self.assertEqual(self.app.cards[0].items[0]["college"], "Stanford")
+        self.assertEqual(card_group_title(self.app.cards[0]), "Your top college match")
+        records = [c.args[0] for c in self.sink.call_args_list]
+        self.assertFalse(any(r["event"] == "graph.validation_error" for r in records))
+        raw = next(r["details"]["response"] for r in records if r["event"] == "llm.end")
+        self.assertEqual(raw["tool_calls"][0]["args"], decision)
+        self.assertEqual(records[-1]["details"]["status"], "success")
+
+    def test_bad_optional_question_keeps_usable_request(self):
+        self.queue.extend([tool("Decision", route="data", specialist_request="Stanford admissions?",
+                                clarification="No clarification needed."),
+                           tool("get_admission_stats", colleges=["Stanford"]),
+                           answer(json.dumps(dict(answer="Admission rate is 10.25%.", card_title=None)))])
+        self.app.ask("Stanford admissions?")
+        self.assertEqual(len(self.bodies), 3)
+        self.assertIn(0, self.app.cards)
+        fallbacks = [c.args[0]["details"] for c in self.sink.call_args_list
+                     if c.args[0]["event"] == "service.fallback"]
+        self.assertIn(dict(field="clarification", reason="invalid_question"), fallbacks)
+
+    def test_invalid_decisions_report_field_and_do_not_delegate(self):
+        for field, args in [
+            ("clarification", dict(route="collect", clarification="Missing question mark")),
+            ("specialist_request", dict(route="recommend", specialist_request="  NuLL ")),
+            ("route", dict(route="unknown")),
+        ]:
+            with self.subTest(field=field):
+                self.sink.reset_mock()
+                self.queue.append(tool("Decision", **args))
+                self.app.ask("What are my options?")
+                error, = [c.args[0]["details"] for c in self.sink.call_args_list
+                          if c.args[0]["event"] == "graph.validation_error"]
+                self.assertEqual(error["field"], field)
+                self.assertIn("rephrase", self.app.turns[-1][1])
+                self.assertFalse(self.app.chat.specialists)
+
+    def test_invalid_router_state_is_logged_and_can_be_corrected(self):
         self.app.change(residency=None, preferred_states=[])
-        self.queue.append(tool("Decision", route="collect", question="Got it.",
+        self.queue.append(tool("Decision", route="collect", acknowledgement="Got it.",
                                changes={"residency": "private-invalid-value"}))
         self.app.ask("Let me update my home state")
         self.assertNotIn("residency", self.app.profile)
         self.assertEqual(self.app.transcript[-1][1], "Which US state do you currently live in?")
         records = [call.args[0] for call in self.sink.call_args_list]
         error, = [r["details"] for r in records if r["event"] == "graph.validation_error"]
-        self.assertEqual(error, dict(field="changes.residency", error_type="value_error",
-                                     reason="invalid_state_code", provider="openrouter"))
-        self.assertNotIn("private-invalid-value", json.dumps(records))
+        self.assertEqual(error["field"], "changes.residency")
+        self.assertEqual(error["error_type"], "value_error")
+        self.assertEqual(error["reason"], "invalid_state_code")
+        self.assertEqual(error["provider"], "openrouter")
+        self.assertEqual(error["input"], "private-invalid-value")
         self.assertEqual(records[-1]["details"]["status"], "recovered")
         self.assertEqual(records[-1]["details"]["errors"], 1)
         self.app.ask("California")
@@ -187,13 +263,41 @@ class OpenRouterCards(unittest.TestCase):
 
     def test_custom_home_state_question_uses_local_answer(self):
         self.app.change(budget=None, residency=None, preferred_states=[])
-        self.queue.append(tool("Decision", route="collect", question="Got it. What's your home state?",
+        self.queue.append(tool("Decision", route="collect", acknowledgement="Got it. What's your home state?",
                                changes={"budget": 15000},
                                follow_up={"field": "residency", "text": "What's your home state?"}))
         self.app.ask("My annual tuition budget is fifteen thousand dollars.")
         self.app.ask("California")
         self.assertEqual(self.app.profile["residency"], "CA")
         self.assertEqual(len(self.bodies), 1)
+
+    def test_interest_cards_and_one_follow_up_share_a_single_routing_call(self):
+        self.app.change(interests=None, academic_preferences=None, budget=None,
+                        residency=None, preferred_states=[])
+        prompt = "What kind of academic experience appeals to you—hands-on projects, research, internships, or something else?"
+        title = "Majors for coding and robotics"
+        self.queue.append(tool("Decision", route="collect", changes={"interests": "coding and robotics"},
+                               acknowledgement="Thanks for sharing! Coding and robotics are great interests. " + prompt,
+                               follow_up={"field": "academic_preferences", "text": prompt}, card_title=title))
+        codes = ["14.1001", "14.1901", "11.0701"]
+        with patch("services.collegeiq.search", return_value=[{"cip_code": c} for c in codes]) as lookup:
+            self.app.ask("I like coding and robotics")
+            self.assertEqual(self.app.cards[0].items, codes)
+            self.assertEqual(self.app.cards[0].title, title)
+            self.assertEqual(self.app.transcript[-1][1].count(prompt), 1)
+            self.assertNotIn("?", self.app.cards[0].answer)
+            self.app.ask("Research")
+            lookup.assert_called_once_with(self.app.engine, "coding and robotics")
+        self.assertEqual(self.app.profile["academic_preferences"], "Research")
+        self.assertEqual(len(self.app.cards), 1)
+        self.assertFalse(self.app.chat.specialists)
+        body, = self.bodies
+        schema = body["tools"][0]["function"]["parameters"]["properties"]
+        self.assertNotIn("question", schema)
+        self.assertTrue({"specialist_request", "acknowledgement", "clarification"} <= schema.keys())
+        events = [c.args[0] for c in self.sink.call_args_list if c.args[0]["event"] == "service.card"]
+        self.assertEqual([(r["name"], r["details"]["reason"]) for r in events],
+                         [("displayed", "interests changed"), ("suppressed", "no new interests")])
 
     def test_research_timestamps_and_long_titles(self):
         stamp = datetime(2026, 12, 20, 19, 21, 20, 510183, tzinfo=timezone.utc)
@@ -216,7 +320,7 @@ class OpenRouterCards(unittest.TestCase):
                     call = tool("search_college_programs", question=question, major=major)["tool_calls"][0]
                     call["id"] = f"lookup_{i}"
                     calls.append(call)
-                self.queue.extend([tool("Decision", route="research", question=question, card_title=None),
+                self.queue.extend([tool("Decision", route="research", specialist_request=question, card_title=None),
                                    dict(role="assistant", content=None, tool_calls=calls),
                                    answer(json.dumps(dict(answer="See the programs.", card_title=heading)))])
                 self.sink.reset_mock()

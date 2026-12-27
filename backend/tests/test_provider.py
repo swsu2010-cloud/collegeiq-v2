@@ -64,7 +64,7 @@ class ProviderTest(unittest.TestCase):
             if body.get("tools"):
                 message.update(content=None, tool_calls=[{"id": "route", "type": "function",
                     "function": {"name": "Decision", "arguments": json.dumps(
-                        dict(route="collect", question="What do you enjoy?"))}}])
+                        dict(route="collect", clarification="What do you enjoy?"))}}])
             return httpx.Response(200, request=request, json={
                 "id": "example", "object": "chat.completion", "created": 1, "model": body["model"],
                 "choices": [{"index": 0, "message": message,

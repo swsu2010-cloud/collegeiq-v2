@@ -13,32 +13,46 @@ from .prompts import SYSTEM
 from .state import Conversation, Decision
 from .tools.delegation import request_for
 from .tools.preferences import (
-    CLARIFICATIONS, Changes, PROFILE_ORDER, next_profile_field, next_profile_question, profile_pick, update,
+    CLARIFICATIONS, Changes, PROFILE_ORDER, is_non_answer, next_profile_field, next_profile_question,
+    profile_pick, update,
 )
 
 
 def _invalid_decision(error, *, provider):
-    """Use only known field names and error codes. Validation inputs can be private."""
+    """Identify the failed decision field and offer a targeted profile correction."""
     field = None
+    path = "decision"
     error_type = "invalid_tool_call"
+    diagnostic = {}
     if isinstance(error, ValidationError):
-        issue = error.errors(include_input=False, include_context=False, include_url=False)[0]
+        issue = error.errors(include_context=False, include_url=False)[0]
         error_type = issue["type"]
         location = issue["loc"]
-        if location[:1] == ("changes",):
-            location = location[1:]
-        if location and location[0] in PROFILE_ORDER:
-            field = location[0]
+        diagnostic = {"input": issue["input"], "message": issue["msg"]}
+        if error_type == "missing_specialist_request":
+            path = "specialist_request"
+            diagnostic["input"] = issue["input"].get(path)
+        elif location:
+            if error.title == Changes.__name__:
+                location = ("changes", *location)
+            if location[0] in Decision.model_fields:
+                path = location[0]
+            if len(location) > 1 and location[0] == "changes" and location[1] in PROFILE_ORDER:
+                field = location[1]
+                path = f"changes.{field}"
+            if error_type == "extra_forbidden":
+                diagnostic["unexpected_field"] = location[-1]
     reason = "invalid_decision"
     if field in ("residency", "preferred_states"):
         reason = "invalid_state_code"
     elif field:
         reason = "invalid_profile_value"
-    event("graph.validation_error", "Decision", field=f"changes.{field}" if field else "decision",
-          error_type=error_type, reason=reason, provider=provider)
+    event("graph.validation_error", "Decision", field=path, error_type=error_type,
+          reason=reason, provider=provider, **diagnostic)
     event("graph.route", "collect", reason="invalid decision")
     question = CLARIFICATIONS.get(field, "Could you rephrase that request or preference?")
-    return {"route": "collect", "question": question, "card_title": None,
+    return {"route": "collect", "clarification": question, "acknowledgement": None,
+            "specialist_request": None, "card_title": None,
             "follow_up": {"field": field, "text": question} if field else None}
 
 
@@ -48,7 +62,7 @@ def build_graph(model, delegate):
     if local:
         router = model.bind(format=Decision.model_json_schema(), reasoning=False)
         prompt = SYSTEM + """
-Return one JSON object with route, question, changes, follow_up and card_title.
+Return one JSON object conforming to the Decision schema.
 Use {} for no changes. When a short answer replies to the last profile question,
 put the answer in changes under the corresponding field. For example, if asked
 about learning preferences, "Research" means {"academic_preferences":"Research"}
@@ -60,6 +74,12 @@ is a separate question for route "research"."""
 
     @node("route_turn")
     def route(state):
+        missing = next_profile_field(state.get("profile", {}))
+        if missing and is_non_answer(state["message"]):
+            event("graph.route", "collect", source="unanswered", missing=missing)
+            return {"route": "collect", "follow_up": None, "card_title": None,
+                    "clarification": None, "specialist_request": None,
+                    "acknowledgement": "I still need this detail to find your matches."}
         if pick := profile_pick(state):
             try:
                 profile = update(state.get("profile", {}), Changes.model_validate(pick))
@@ -70,11 +90,12 @@ is a separate question for route "research"."""
             source = "academic_pick" if "academic_preferences" in pick else "profile_pick"
             event("graph.route", destination, source=source, changed_fields=list(pick))
             return {"route": destination, "profile": profile, "follow_up": None, "card_title": None,
-                    "question": "Find my top college choices." if pending else "Got it."}
+                    "clarification": None, "acknowledgement": "Got it.",
+                    "specialist_request": "Find my top college choices." if pending else None}
         context = {key: state.get(key) for key in ("profile", "history", "pending", "message")}
         context["profile_order"] = PROFILE_ORDER
         if local:
-            context["next_missing_field"] = next_profile_field(state.get("profile", {}))
+            context["next_missing_field"] = missing
         reply = router.invoke([SystemMessage(content=prompt), HumanMessage(content=json.dumps(context))])
         try:
             if local:
@@ -91,7 +112,9 @@ is a separate question for route "research"."""
         suggestion = decision.follow_up
         if suggestion and suggestion.field != next_profile_field(profile):
             suggestion = None
-        return {"profile": profile, "route": decision.route, "question": decision.question,
+        return {"profile": profile, "route": decision.route,
+                "specialist_request": decision.specialist_request,
+                "acknowledgement": decision.acknowledgement, "clarification": decision.clarification,
                 "follow_up": suggestion.model_dump() if suggestion else None, "card_title": decision.card_title}
 
     @node("prepare")
@@ -100,16 +123,18 @@ is a separate question for route "research"."""
             question = next_profile_question(state["profile"], state.get("follow_up"))
             if question:
                 event("graph.route", "collect", reason="incomplete profile", missing=next_profile_field(state["profile"]))
-                return {"pending": "recommend", "route": "collect", "question": question}
-        return {"pending": None if state["route"] != "collect" else state.get("pending")}
+                return {"pending": "recommend", "route": "collect", "profile_prompt": question}
+        return {"pending": None if state["route"] != "collect" else state.get("pending"),
+                "profile_prompt": None}
 
     @node("collect")
     def respond(state):
-        return {"answer": state["question"]}
+        return {"answer": state["clarification"] or state["profile_prompt"]
+                or state["acknowledgement"] or "Got it."}
 
     @node("specialist")
     def specialist(state):
-        question = request_for(state["route"], state["question"], state["profile"])
+        question = request_for(state["route"], state["specialist_request"], state["profile"])
         with student_intent(state["message"]):
             return {"answer": delegate(state["route"], question, state["profile"])}
 

@@ -16,7 +16,7 @@ def read_rows(conn, stmt, params):
                 schema="collegeiq" if postgres else "main",
                 role="collegeiq_reader" if postgres else None,
                 provider="Supabase" if (url.host or "").endswith((".supabase.com", ".supabase.co")) else "local/other",
-                sql=sql, params={k: "<vector>" if k in ("vec", "query") else v for k, v in params.items()})
+                sql=sql, params=params)
     lookup = "cosine" if "<=>" in sql else "SQL"
     with span("database", f"{lookup} {' + '.join(tables)}", **info) as output:
         rows = conn.execute(stmt, params).mappings().all()
