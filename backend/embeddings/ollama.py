@@ -2,6 +2,7 @@
 import json
 from http.client import HTTPConnection, HTTPException
 from math import isfinite
+from observability.tracer import current, span
 
 MODEL = "qwen3-embedding:0.6b"
 DIMENSIONS = 1024
@@ -36,7 +37,17 @@ def validate_vectors(vectors, count):
 def generate_embeddings(texts, *, client=None):
     if not texts or any(not t.strip() or len(t) > 2000 for t in texts):
         raise ValueError("Use nonempty descriptions up to 2000 characters.")
-    response = (client or embed)(model=MODEL, input=texts)
-    if not isinstance(response, dict) or response.get("model") != MODEL:
-        raise ValueError("Unexpected embedding model.")
-    return validate_vectors(response.get("embeddings"), len(texts))
+    with span("embeddings", MODEL, endpoint="injected client" if client else "127.0.0.1:11434/api/embed",
+              embedding_input=texts, count=len(texts)) as output:
+        response = (client or embed)(model=MODEL, input=texts)
+        if not isinstance(response, dict) or response.get("model") != MODEL:
+            raise ValueError("Unexpected embedding model.")
+        vectors = validate_vectors(response.get("embeddings"), len(texts))
+        if trace := current():
+            tokens = response.get("prompt_eval_count")
+            with trace.lock:
+                trace.metrics.add(embedding_tokens=tokens)
+            output.update(dimensions=DIMENSIONS, count=len(vectors), preview=vectors[0][:trace.preview])
+            if "metrics" in trace.enabled:
+                output["embedding_tokens"] = tokens
+        return vectors

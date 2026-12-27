@@ -1,10 +1,10 @@
 [theme]
 base = "light"
-primaryColor = "#006C70"
-textColor = "#122C49"
-backgroundColor = "#F6F8FA"
-secondaryBackgroundColor = "#EAF1F6"
-borderColor = "#D7E2EC"
+primaryColor = "#B35031"
+textColor = "#292821"
+backgroundColor = "#FAF9F5"
+secondaryBackgroundColor = "#F1EFE7"
+borderColor = "#DCD6CA"
 baseRadius = "large"
 
 [browser]

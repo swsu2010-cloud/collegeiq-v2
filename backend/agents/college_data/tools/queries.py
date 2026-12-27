@@ -3,6 +3,7 @@ from decimal import Decimal
 import re
 
 from sqlalchemy import bindparam, text
+from observability.database import read_rows
 
 from ..config import COLLEGES, MAJORS
 
@@ -53,6 +54,6 @@ class Reader:
             stmt = stmt.bindparams(bindparam("codes", expanding=True))
             params["codes"] = codes
         with self.engine.connect() as conn:
-            rows = conn.execute(stmt, params).mappings()
+            rows = read_rows(conn, stmt, params)
             return [{k: float(v) if isinstance(v, Decimal) else v for k, v in row.items()}
                     for row in rows]

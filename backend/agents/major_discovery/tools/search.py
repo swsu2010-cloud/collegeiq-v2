@@ -3,6 +3,8 @@ import json
 from sqlalchemy import bindparam, text
 
 from agents.majors import MAJORS
+from observability.database import read_rows
+from observability.tracer import event
 from .catalog import pending
 from .embeddings import MODEL, embed_interests
 
@@ -23,6 +25,8 @@ def search(engine, interests, *, client=None, limit=3):
         ORDER BY similarity DESC NULLS LAST, cip_code ASC LIMIT :limit
     """).bindparams(bindparam("codes", expanding=True))
     with engine.connect() as conn:
-        rows = conn.execute(stmt, dict(codes=list(MAJORS), query=json.dumps(vector),
-                                      model=MODEL, limit=limit)).mappings()
+        rows = read_rows(conn, stmt, dict(codes=list(MAJORS), query=json.dumps(vector),
+                                          model=MODEL, limit=limit))
+        event("rag.matches", "major similarity", matches=[
+            {"major": r["name"], "similarity": r["similarity"]} for r in rows])
         return [dict(r) for r in rows]

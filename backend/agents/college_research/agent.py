@@ -4,6 +4,8 @@ from agents.session import AgentSession
 from .tools.search import search
 from agents.majors import MAJORS
 
+TITLE_GUIDE = "Highlight the program topic supported by the passages, such as coursework or research."
+
 SYSTEM = f"""Help high school students explore {", ".join(MAJORS.values())} at Stanford, UC Berkeley,
 UCLA, Purdue and ASU. For comparisons use one search with all requested schools.
 Identify school codes exactly: stanford, berkeley, ucla, purdue, asu.
@@ -26,7 +28,7 @@ def build_graph(engine, model):
     def search_college_programs(question: str, major: str, schools: list[str] | None = None) -> list[dict]:
         """Retrieve one discipline by full name. Use stanford, berkeley, ucla, purdue, asu. Omit schools for all."""
         return search(question, engine, schools=schools, major=major)
-    return create_bounded_agent(model, [search_college_programs], SYSTEM)
+    return create_bounded_agent(model, [search_college_programs], SYSTEM, title_guide=TITLE_GUIDE)
 
 
 class CollegeResearchAgent(AgentSession):

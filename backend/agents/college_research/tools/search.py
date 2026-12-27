@@ -1,9 +1,12 @@
 import json
 import math
+from datetime import datetime
 
 from sqlalchemy import text
 from embeddings.ollama import MODEL, generate_embeddings
 from agents.majors import MAJORS
+from observability.database import read_rows
+from observability.tracer import current, event
 from ..sources import CACHE, CIP, SCHOOLS, PAGES, PROGRAMS, resolve_major, program_id
 
 
@@ -25,14 +28,20 @@ def local_search(vector, school, limit, cache=CACHE, code=CIP):
 
 
 def database_search(conn, vector, school, limit, code=CIP):
-    rows = conn.execute(text("""
+    rows = read_rows(conn, text("""
         SELECT d.title, d.source_url, d.retrieved_at, c.section, c.content,
              1 - (c.embedding OPERATOR(extensions.<=>) CAST(:vec AS extensions.vector(1024))) AS similarity
         FROM documents d JOIN document_chunks c USING (document_id, revision)
         WHERE d.unit_id=:uid AND d.cip_code=:cip AND c.embedding_model=:model
         ORDER BY similarity DESC, d.document_id, c.chunk_index LIMIT :limit
     """), dict(uid=SCHOOLS[school][0], cip=code, model=MODEL, vec=json.dumps(vector), limit=limit))
-    return [dict(r) for r in rows.mappings()]
+    # PostgreSQL returns a datetime. A non-JSON value causes LangChain to
+    # stringify the entire result as Python, losing the structured passages.
+    hits = [dict(r) for r in rows]
+    for hit in hits:
+        if isinstance(hit.get("retrieved_at"), datetime):
+            hit["retrieved_at"] = hit["retrieved_at"].isoformat()
+    return hits
 
 
 def search(question, engine=None, *, schools=None, major="Computer Science", client=None):
@@ -59,4 +68,10 @@ def search(question, engine=None, *, schools=None, major="Computer Science", cli
         for row in rows:
             hits.append(dict(row, college=SCHOOLS[school][1], discipline=MAJORS[code],
                              related_program=related))
+    if trace := current():
+        with trace.lock:
+            trace.metrics.counts["chunks"] += len(hits)
+        event("rag.retrieval", MAJORS[code], schools=selected, limit_per_school=limit,
+              source="database" if engine is not None else "local cache",
+              count=len(hits), sources=len({r["source_url"] for r in hits}), passages=hits)
     return hits

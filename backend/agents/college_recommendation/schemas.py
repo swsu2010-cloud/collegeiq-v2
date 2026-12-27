@@ -1,6 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-STATES = set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split())
+from agents.states import STATES, normalize_state
 
 
 class Preferences(BaseModel):
@@ -16,8 +16,6 @@ class Preferences(BaseModel):
     def states(cls, value):
         if value is None:
             return None
-        items = [value] if isinstance(value, str) else value
-        codes = [s.upper() for s in items]
-        if set(codes) - STATES:
-            raise ValueError("Use two-letter US state codes.")
-        return codes[0] if isinstance(value, str) else codes
+        if isinstance(value, str):
+            return normalize_state(value)
+        return list(dict.fromkeys(normalize_state(item) for item in value))

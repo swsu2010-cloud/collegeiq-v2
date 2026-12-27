@@ -6,6 +6,8 @@ CollegeIQ helps high school juniors turn their interests, academic goals, tuitio
 
 Follow the [Streamlit setup guide](frontend/README.md). For a new checkout, copy `backend/.env.example` to `backend/.env` and configure the database connection locally. The template uses simulated chat. Search and ranking still need a populated Supabase database and local Ollama embeddings.
 
+Use the [local tracing guide](backend/observability/README.md) to follow a turn through the orchestrator, model, tools, database and response. It includes an offline example.
+
 ## Architecture
 
 The [conversation orchestrator](backend/agents/conversation_orchestrator/README.md) routes questions to four specialists.

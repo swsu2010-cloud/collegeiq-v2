@@ -43,10 +43,10 @@ From backend, configure DATABASE_URL with the collegeiq_reader connection in .en
 |---|---|---|---|
 | simulated | None | None | Local rules for admissions and tuition |
 | ollama | None | OLLAMA_MODEL | qwen3.5:4b |
-| openrouter | OPENROUTER_API_KEY | OPENROUTER_MODEL | openrouter/free |
+| openrouter | OPENROUTER_API_KEY | OPENROUTER_MODEL | nvidia/nemotron-3.5-super-vl:free |
 | openai | OPENAI_API_KEY | OPENAI_MODEL | gpt-4.1-mini |
 
-Restart the CLI after changing providers. The example configuration uses simulated chat. With no provider configured, the default is local Ollama at 127.0.0.1:11434 with thinking enabled. OpenAI and OpenRouter use the OpenAI-compatible chat completions interface. There is no automatic fallback. Free routing can vary by request, so use public or synthetic questions for testing. The chat sends questions, recent conversation and retrieved IPEDS data to the configured model.
+Restart the CLI after changing providers. The example configuration uses simulated chat. With no provider configured, the default is local Ollama at 127.0.0.1:11434 with thinking off for college data lookups. OpenAI and OpenRouter use the OpenAI-compatible chat completions interface. There is no automatic fallback. Free routing can vary by request, so use public or synthetic questions for testing. The chat sends questions, recent conversation and retrieved IPEDS data to the configured model.
 
 ```sh
 .venv/bin/python -m agents.college_data.cli

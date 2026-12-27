@@ -2,7 +2,9 @@ from agents.college_data.tools import build_tools
 from agents.college_research.sources import SCHOOLS
 from agents.college_research.tools.search import search as research
 from agents.major_discovery.tools.search import search as discover
-from .scoring import pricing, score
+from observability.callbacks import callbacks
+from observability.tracer import event
+from .scoring import WEIGHTS, pricing, score
 
 
 def recommend(engine, profile, *, client=None):
@@ -12,7 +14,7 @@ def recommend(engine, profile, *, client=None):
 def retrieve(engine, profile, *, client=None):
     majors = discover(engine, profile.interests, client=client, limit=3)
     compare = next(t for t in build_tools(engine) if t.name == "compare_colleges")
-    data = compare.invoke({"criteria": ["details", "costs", "admissions"]})
+    data = compare.invoke({"criteria": ["details", "costs", "admissions"]}, config=callbacks())
     evidence = {major["cip_code"]: research(
         profile.academic_preferences or profile.interests, engine,
         major=major["cip_code"], client=client) for major in majors}
@@ -43,6 +45,9 @@ def rank(profile, majors, data, evidence):
                 continue
             admission = admissions.get(uid, {})
             value, points = score(profile, state, price, major["similarity"], hit["similarity"])
+            event("scoring.candidate", college, major=major["name"], weights=WEIGHTS,
+                  interest_similarity=major["similarity"], passage_similarity=hit["similarity"],
+                  points=points, score=round(value, 3))
             candidates.append(dict(
                 college=college, state=state, discipline=major["name"],
                 related_program=hit["related_program"], score=value, points=points,
@@ -55,7 +60,10 @@ def rank(profile, majors, data, evidence):
     for row in sorted(candidates, key=lambda r: (-r["score"], r["college"], r["discipline"])):
         row["score"] = round(row["score"], 3)
         ranked.setdefault(row["college"], row)
-    return dict(recommendations=list(ranked.values())[:3], skipped_missing_data=skipped,
+    top = list(ranked.values())[:3]
+    event("scoring.ranking", "shortlist", skipped=skipped, results=[
+        {k: row[k] for k in ("college", "discipline", "score")} for row in top])
+    return dict(recommendations=top, skipped_missing_data=skipped,
                 majors_considered=[m["name"] for m in majors],
                 ipeds_cost_year=data["costs"]["academic_year"],
                 ipeds_admissions_fall=data["admissions"]["fall"])

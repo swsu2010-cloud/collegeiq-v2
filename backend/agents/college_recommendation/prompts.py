@@ -1,3 +1,5 @@
+TITLE_GUIDE = "Introduce the shortlisted colleges and their majors without promising admission or a perfect fit."
+
 SYSTEM = """Help a high school junior explore three distinct colleges. Ask for interests
 if missing. Otherwise call recommend_colleges once using only stated preferences.
 Keep personal details, budgets, grades and location out of interests and academic preferences.

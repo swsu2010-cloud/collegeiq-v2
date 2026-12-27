@@ -6,6 +6,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from agents.conversation_orchestrator.agent import ConversationOrchestrator
+from agents.conversation_orchestrator.state import Decision, clean_card_title
 from agents.conversation_orchestrator.tools.delegation import SPECIALISTS
 from tests.test_college_agent import ScriptedModel
 from tests.test_college_tools import test_engine as fixture
@@ -42,7 +43,8 @@ class ConversationTests(unittest.TestCase):
         self.addCleanup(self.agent.close)
 
     def turn(self, route, question, **changes):
-        self.model.queue.append(dict(route=route, question=question, changes=changes))
+        field = "acknowledgement" if route == "collect" else "specialist_request"
+        self.model.queue.append(dict(route=route, changes=changes, **{field: question}))
         return self.agent.ask(question)
 
     def test_real_data_specialist_with_fake_model(self):
@@ -54,6 +56,19 @@ class ConversationTests(unittest.TestCase):
         self.turn("collect", "What are your interests?")
         self.assertIsNone(self.model.requests[-1]["history"])
 
+    def test_optional_placeholders_are_absent_in_json_decisions(self):
+        for value in ("None", "  nOnE ", "NULL", "null", "", "   "):
+            with self.subTest(value=value):
+                decision = Decision.model_validate_json(json.dumps(dict(
+                    route="collect", acknowledgement=value, clarification=value, card_title=value,
+                    changes={"interests": "coding", "budget": 0})))
+                self.assertIsNone(decision.acknowledgement)
+                self.assertIsNone(decision.clarification)
+                self.assertIsNone(decision.card_title)
+                self.assertEqual(decision.changes.model_dump(exclude_unset=True), {"interests": "coding", "budget": 0})
+                for source in ("specialist", "direct"):
+                    self.assertIsNone(clean_card_title(value, source=source))
+
     def test_profile_updates_and_reset(self):
         with patch.dict(SPECIALISTS) as registry:
             registry["recommend"] = Mock()
@@ -64,7 +79,8 @@ class ConversationTests(unittest.TestCase):
             self.turn("recommend", "Top three?", interests="coding", preferred_states=["ca"])
             self.assertEqual(self.model.requests[-1]["pending"], "recommend")
             ask.assert_not_called()
-            self.assertIn("live in", self.turn("recommend", "Research", academic_preferences="research"))
+            self.assertIn("live in", self.agent.ask("Research"))
+            self.assertEqual(self.agent.profile["academic_preferences"], "Research")
             ask.assert_not_called()
             self.turn("recommend", "I live in California", residency="CA")
             ask.assert_called_once()
@@ -75,7 +91,7 @@ class ConversationTests(unittest.TestCase):
             self.turn("recommend", "No budget or location preference", budget=None, preferred_states=[])
             self.assertEqual(ask.call_count, 2)
             self.assertEqual(self.agent.profile, {"interests": "coding", "residency": "CA",
-                                                  "academic_preferences": "research"})
+                                                  "academic_preferences": "Research"})
             self.agent.reset()
             self.assertEqual(self.agent.profile, {})
             registry["recommend"].return_value.close.assert_called_once()
@@ -100,8 +116,42 @@ class ConversationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.agent.ask(" ")
         self.turn("collect", "What else?", interests="science")
-        self.assertIn("rephrase", self.turn("data", "Bad state", residency="XX"))
+        self.assertEqual(self.turn("data", "Bad state", residency="XX"), "Which US state do you currently live in?")
         for _ in range(5):
             self.turn("collect", "What else?")
         self.assertEqual(len(self.model.requests[-1]["history"]), 4)
         self.assertEqual(self.agent.profile, {"interests": "science"})
+
+    def test_pending_shortlist_resumes_after_structured_replies(self):
+        with patch.dict(SPECIALISTS, recommend=Mock()):
+            ask = SPECIALISTS["recommend"].return_value.ask_with_profile
+            ask.return_value = "Three choices"
+            self.turn("recommend", "Find matches", interests="coding", academic_preferences="research")
+            self.assertIn("live in", self.agent.ask("$0"))
+            self.assertIn("study in", self.agent.ask("new york"))
+            self.assertIn("Three choices", self.agent.ask("California, AZ and New York"))
+            self.assertEqual(len(self.model.requests), 1)
+            ask.assert_called_once()
+            self.assertEqual(ask.call_args.args[1]["residency"], "NY")
+            self.assertEqual(ask.call_args.args[1]["preferred_states"], ["CA", "AZ", "NY"])
+            self.assertEqual(ask.call_args.args[1]["budget"], 0)
+
+    def test_free_form_and_unrelated_prompts_use_model(self):
+        self.agent.set_profile(dict(interests="biology", academic_preferences="labs", budget=40000))
+        self.model.queue.append(dict(route="collect", clarification="Which campus?"))
+        self.agent.ask("California", history=[("Hi", "Which campus?")])
+        self.assertNotIn("residency", self.agent.profile)
+        self.model.queue.append(dict(route="collect", acknowledgement="Got it.", changes={
+            "residency": "California", "preferred_states": ["Arizona"]}))
+        self.agent.ask("I live in California but want to study in Arizona",
+                       history=[("Hi", "Which state do you live in?")])
+        self.assertEqual(len(self.model.requests), 2)
+        self.assertEqual(self.agent.profile["residency"], "CA")
+        self.assertEqual(self.agent.profile["preferred_states"], ["AZ"])
+
+    def test_correction_can_target_a_field_out_of_order(self):
+        self.agent.set_profile({"interests": "biology"})
+        self.assertIn("currently live in", self.turn("collect", "Update my residency", residency="XX"))
+        self.agent.ask("California")
+        self.assertEqual(self.agent.profile, {"interests": "biology", "residency": "CA"})
+        self.assertEqual(len(self.model.requests), 1)

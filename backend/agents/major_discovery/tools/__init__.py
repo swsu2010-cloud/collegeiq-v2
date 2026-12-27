@@ -1,4 +1,5 @@
 from langchain.tools import tool
+from observability.tracer import event
 
 from .catalog import catalog
 from .search import search
@@ -7,6 +8,7 @@ from .search import search
 def details(major):
     for code, profile in catalog().items():
         if major.strip().casefold() in (code, profile["name"].casefold()):
+            event("service.lookup", "local major catalog", source="majors.json", cip_code=code)
             return {k: profile[k] for k in ("cip_code", "name", "description", "skills", "career_paths")}
     raise ValueError("Choose a pilot major by full name or CIP code.")
 

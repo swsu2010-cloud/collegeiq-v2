@@ -3,6 +3,8 @@ import json
 
 from sqlalchemy.exc import SQLAlchemyError
 from database.connection import connect
+from observability.callbacks import callbacks
+from observability.tracer import request
 from .tools import build_tools
 
 from openai import OpenAIError
@@ -29,7 +31,8 @@ def main():
                 filters = json.loads(args.args)
                 if not isinstance(filters, dict) or set(filters) - tools[args.tool].args.keys():
                     parser.error("Expected a JSON object with valid tool filters.")
-                print(json.dumps(tools[args.tool].invoke(filters), indent=2))
+                with request("college_data.cli"):
+                    print(json.dumps(tools[args.tool].invoke(filters, config=callbacks()), indent=2))
             finally:
                 engine.dispose()
         except SQLAlchemyError:
